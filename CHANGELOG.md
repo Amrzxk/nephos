@@ -191,6 +191,11 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
   file. The CLI also follows the active Docker context (Colima, OrbStack,
   Docker Desktop for Linux), and Ctrl-C cancels `nephos up`, `down` and
   `status`.
+- **Security — Go 1.27.5 and OpenTelemetry 1.47.** The toolchain moves
+  from 1.27.4 to 1.27.5 for standard-library fixes in `net/http`, HTTP/2
+  and `encoding/json` (GO-2026-7052, -7051, -7049, -7038). The indirect
+  `go.opentelemetry.io/otel` modules move from 1.41.0 to 1.47.0
+  (GO-2026-6974).
 - **Security — Go 1.27.4.** The toolchain moves from 1.27.1 to 1.27.4 for
   standard-library fixes in `net/http`, HTTP/2 and `crypto/x509`.
 - **Build — the appliance binaries report their version and build date**, and
