@@ -752,9 +752,9 @@ requirements; `make e2e` runs every real-appliance suite in CI order.
 | Setting | Default | Notes |
 |---|---|---|
 | Appliance limits | `--memory 4g --cpus 2 --pids-limit 4096` | Host with 8 GB RAM and 10 GB free disk recommended |
-| M1 instance limits | Fixed `t3.micro`: 2 vCPU, 1 GiB, 512 tasks | Enforced by slice 3. Tasks include threads; 512 is a Nephos safety ceiling, not an AWS attribute or a reservation. The appliance aggregate ceiling also applies. |
+| Instance limits | `t3.nano` 0.5 GiB / 256 tasks, `t3.micro` 1 GiB / 512, `t3.small` 2 GiB / 1024, `t3.medium` 4 GiB / 2048; all 2 vCPU, no swap | M2 slice 2A. Tasks include threads and scale with memory; they are a Nephos safety ceiling, not an AWS attribute. A limit is a ceiling, not a reservation. The appliance aggregate ceiling also applies. |
 | Running instances | 20 per appliance | |
-| Memory overcommit | 4× the appliance memory | Beyond this, launches fail with `InsufficientInstanceCapacity`, as a real region can |
+| Memory overcommit | 4× the appliance memory | The sum of the memory limits of pending, running, stopping and shutting-down instances. Beyond it, launches fail with `InsufficientInstanceCapacity` (503), as a real region can. nephosd runs with `oom_score_adj` −900, so if instances exhaust the appliance together the kernel kills an instance process, not the control plane. |
 | VPCs | 5 per workspace | AWS default |
 | Elastic IPs | 5 per workspace | AWS default |
 | Security groups per ENI | 5 | AWS default |

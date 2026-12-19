@@ -13,6 +13,16 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
 
 ### Added
 
+- **M2 — instance types, capacity and quota (slice 2A-1).** `nephos instance
+  run --instance-type` (and `instance_type` in the API) chooses `t3.nano`,
+  `t3.micro` (the default), `t3.small` or `t3.medium`. Each is a real cgroup
+  limit: the type's memory with no swap, a 2-vCPU CPU quota and a task limit
+  scaled to memory. Instance memory limits may total 4× the appliance's
+  memory; beyond that a launch fails with `InsufficientInstanceCapacity`
+  (503, not retried by the CLI), and more than 20 instances fail with
+  `InstanceLimitExceeded`. nephosd runs with a lowered OOM score.
+  `tests/instance-types-smoke.sh` proves a process over the `t3.nano` limit
+  is OOM-killed inside the instance while the instance and appliance stay up.
 - **M1 complete.** The demo in `docs/demos/M1.md` passed on Windows 10 with
   WSL2 and Docker Desktop from both PowerShell (`nephos.exe`) and WSL
   (`bin/nephos`); the logs are kept in `docs/demos/M1-windows-qa/`. All eight

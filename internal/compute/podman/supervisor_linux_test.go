@@ -4,7 +4,10 @@ package podman
 
 import (
 	"os"
+	"os/exec"
 	"testing"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/Amrzxk/nephos/internal/compute"
 )
@@ -46,5 +49,40 @@ func TestSupervisorExitsDuringPinningRetainsReapingWitness(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestPidfdExitedRetriesEINTR polls a real pidfd through a poll(2) that is
+// interrupted twice, as the Go runtime's SIGURG preemption can do. The
+// interruption must be retried, not reported as a supervisor failure.
+func TestPidfdExitedRetriesEINTR(t *testing.T) {
+	child := exec.Command("sleep", "30")
+	if err := child.Start(); err != nil {
+		t.Skipf("cannot start a child process for a pidfd: %v", err)
+	}
+	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
+	fd, err := unix.PidfdOpen(child.Process.Pid, 0)
+	if err != nil {
+		t.Skipf("pidfd_open is unavailable on this kernel: %v", err)
+	}
+	defer unix.Close(fd)
+	interrupts := 0
+	pollPidfd = func(fds []unix.PollFd, timeout int) (int, error) {
+		if interrupts < 2 {
+			interrupts++
+			return -1, unix.EINTR
+		}
+		return unix.Poll(fds, timeout)
+	}
+	t.Cleanup(func() { pollPidfd = unix.Poll })
+	if exited, err := pidfdExited(fd); err != nil || exited || interrupts != 2 {
+		t.Fatalf("live child: exited=%v err=%v interrupts=%d", exited, err, interrupts)
+	}
+	if err := child.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = child.Wait()
+	if exited, err := pidfdExited(fd); err != nil || !exited {
+		t.Fatalf("killed child: exited=%v err=%v", exited, err)
 	}
 }

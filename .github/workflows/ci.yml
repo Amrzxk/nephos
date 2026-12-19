@@ -192,6 +192,9 @@ jobs:
       - name: Check real instance packets and console
         run: bash tests/instance-ping-smoke.sh
 
+      - name: Check instance types, OOM containment and capacity
+        run: bash tests/instance-types-smoke.sh
+
       - name: Check soft reset, hard reset and purge
         run: bash tests/reset-smoke.sh
 

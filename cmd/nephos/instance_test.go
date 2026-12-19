@@ -129,3 +129,54 @@ func TestInstanceWait(t *testing.T) {
 		})
 	}
 }
+
+func TestInstanceCLIInstanceType(t *testing.T) {
+	ctx := context.Background()
+	cfg := realResourceAPI(t)
+	for _, args := range [][]string{
+		{"vpc", "create", "vpc", "--cidr-block", "10.0.0.0/16"},
+		{"subnet", "create", "subnet", "--vpc", "vpc", "--cidr-block", "10.0.1.0/24", "--availability-zone", "local-1a"},
+	} {
+		if code, _, errOut := runCLIWithAPI(ctx, t, cfg, args...); code != 0 {
+			t.Fatal(errOut)
+		}
+	}
+	for _, tc := range []struct{ name, flag, want string }{
+		{name: "default", want: "t3.micro"},
+		{name: "small", flag: "t3.small", want: "t3.small"},
+	} {
+		args := []string{"instance", "run", tc.name, "--subnet", "subnet", "-o", "json"}
+		if tc.flag != "" {
+			args = append(args, "--instance-type", tc.flag)
+		}
+		code, out, errOut := runCLIWithAPI(ctx, t, cfg, args...)
+		var instance client.Instance
+		if code != 0 || json.Unmarshal([]byte(out), &instance) != nil || string(instance.InstanceType) != tc.want {
+			t.Fatalf("%s: code=%d out=%q err=%q", tc.name, code, out, errOut)
+		}
+	}
+	code, _, errOut := runCLIWithAPI(ctx, t, cfg, "instance", "run", "big", "--subnet", "subnet", "--instance-type", "m5.large")
+	if code == 0 || !strings.Contains(errOut, "InvalidParameterValue") {
+		t.Fatalf("unknown type: code=%d err=%q", code, errOut)
+	}
+}
+
+func TestInstanceCLICapacityIsNotRetried(t *testing.T) {
+	posts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != http.MethodPost {
+			fmt.Fprint(w, `{"id":"subnet-00000000000000001"}`)
+			return
+		}
+		posts++
+		w.WriteHeader(503)
+		fmt.Fprint(w, `{"code":"InsufficientInstanceCapacity","message":"not enough memory for t3.medium"}`)
+	}))
+	defer srv.Close()
+	cfg := resourceConfig{endpoint: srv.URL, credentialPath: tokenFile(t, testToken())}
+	code, _, errOut := runCLIWithAPI(context.Background(), t, cfg, "instance", "run", "big", "--subnet", "subnet-00000000000000001", "--instance-type", "t3.medium")
+	if code == 0 || posts != 1 || !strings.Contains(errOut, "InsufficientInstanceCapacity") {
+		t.Fatalf("code=%d posts=%d err=%q", code, posts, errOut)
+	}
+}

@@ -64,13 +64,24 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		slog.String("platform", info.Platform),
 	)
 
+	if err := protectFromOOM("/proc/self/oom_score_adj"); err != nil {
+		return err
+	}
+	capacity, err := applianceCapacity("/sys/fs/cgroup/memory.max", "/proc/meminfo")
+	if err != nil {
+		return err
+	}
+	logger.Info("instance capacity",
+		slog.Int64("instance_memory_bytes", capacity.InstanceMemoryBytes),
+		slog.Int("max_instances", capacity.MaxInstances))
+
 	var listenConfig net.ListenConfig
 	ln, err := listenConfig.Listen(ctx, "tcp", ":7788")
 	if err != nil {
 		return fmt.Errorf("listening for the API: %w", err)
 	}
 	defer ln.Close()
-	if err := serve(ctx, ln, "/var/lib/nephos/secrets/api-token", "/var/lib/nephos/state/nephos.db", hook.SocketPath, info, topology.New(), podman.New("/run/podman/podman.sock")); err != nil {
+	if err := serve(ctx, ln, "/var/lib/nephos/secrets/api-token", "/var/lib/nephos/state/nephos.db", hook.SocketPath, info, topology.New(), podman.New("/run/podman/podman.sock"), daemonOptions{capacity: capacity}); err != nil {
 		return err
 	}
 	logger.Info("nephosd shutting down")
@@ -84,12 +95,20 @@ type networkEngine interface {
 	DeleteENI(context.Context, model.VPC, model.ENI) error
 }
 
-type daemonOptions struct{ shutdownBudget time.Duration }
+type daemonOptions struct {
+	shutdownBudget time.Duration
+	// capacity limits instance launches; the zero value imposes no limit.
+	capacity service.Capacity
+}
 
 func serve(ctx context.Context, ln net.Listener, tokenPath, dbPath, hookPath string, build version.Info, network networkEngine, runtime compute.Runtime, options ...daemonOptions) (result error) {
 	budget := daemonShutdownBudget
-	if len(options) > 0 && options[0].shutdownBudget > 0 {
-		budget = options[0].shutdownBudget
+	var capacity service.Capacity
+	if len(options) > 0 {
+		if options[0].shutdownBudget > 0 {
+			budget = options[0].shutdownBudget
+		}
+		capacity = options[0].capacity
 	}
 	token, err := credentials.LoadOrCreate(tokenPath)
 	if err != nil {
@@ -127,6 +146,7 @@ func serve(ctx context.Context, ln net.Listener, tokenPath, dbPath, hookPath str
 	controller.OnConverged(instances.WakeWaiting)
 	resources := service.NewNetwork(s, controller.Enqueue, nil)
 	instanceService := service.NewInstances(s, instances.Enqueue, nil)
+	instanceService.LimitCapacity(capacity)
 	resetGuard := &service.ResetGuard{}
 	resources.GuardResets(resetGuard)
 	instanceService.GuardResets(resetGuard)

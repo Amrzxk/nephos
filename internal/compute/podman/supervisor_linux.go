@@ -59,11 +59,23 @@ func procStat(pid int) (state, birth string, parent int, err error) {
 	return fields[0], fields[19], parent, nil
 }
 
+// pollPidfd is poll(2); tests replace it to inject EINTR.
+var pollPidfd = unix.Poll
+
+// pidfdExited polls without blocking. poll(2) is not restarted after a
+// signal, and the Go runtime preempts goroutines with SIGURG, so EINTR is an
+// ordinary result here and is retried rather than reported.
 func pidfdExited(fd int) (bool, error) {
 	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
-	_, err := unix.Poll(fds, 0)
+	var err error
+	for {
+		_, err = pollPidfd(fds, 0)
+		if !errors.Is(err, unix.EINTR) {
+			break
+		}
+	}
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("poll supervisor pidfd: %w", err)
 	}
 	if fds[0].Revents&unix.POLLNVAL != 0 {
 		return false, fmt.Errorf("invalid supervisor pidfd")

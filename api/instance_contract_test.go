@@ -55,6 +55,12 @@ func TestInstanceContract(t *testing.T) {
 					t.Error("RunInstanceRequest absent")
 				}
 			}
+			if tc.id == "runInstance" {
+				ref := op.Responses.Status(503)
+				if ref == nil || ref.Value == nil || ref.Value.Content["application/json"] == nil {
+					t.Error("missing typed 503 for InsufficientInstanceCapacity")
+				}
+			}
 			if tc.id == "listInstances" {
 				for _, parameter := range []string{"limit", "page_token"} {
 					if !hasParameter(op, "query", parameter) {
@@ -86,8 +92,14 @@ func TestInstanceContract(t *testing.T) {
 					t.Errorf("%s must be present and required", field)
 				}
 			}
-			if tc.name == "RunInstanceRequest" && len(schema.Properties) != 2 {
-				t.Error("M1 request must contain only name and subnet_id")
+			if tc.name == "RunInstanceRequest" {
+				if len(schema.Properties) != 3 || len(schema.Required) != 2 {
+					t.Error("run request must be name and subnet_id plus an optional instance_type")
+				}
+				if instanceType := schema.Properties["instance_type"]; instanceType == nil || instanceType.Value == nil ||
+					len(instanceType.Value.AllOf) != 1 || instanceType.Value.AllOf[0].Ref != "#/components/schemas/InstanceType" {
+					t.Error("instance_type must reference InstanceType")
+				}
 			}
 			if tc.name == "InstancesPage" && schema.Properties["next_page_token"] == nil {
 				t.Error("next_page_token absent")
@@ -115,5 +127,20 @@ func TestConsoleContract(t *testing.T) {
 		if op.Responses.Status(status) == nil {
 			t.Errorf("typed %d error absent", status)
 		}
+	}
+}
+
+func TestInstanceTypeContract(t *testing.T) {
+	ref := contract(t).Components.Schemas["InstanceType"]
+	if ref == nil || ref.Value == nil {
+		t.Fatal("InstanceType schema absent")
+	}
+	var got []string
+	for _, value := range ref.Value.Enum {
+		name, _ := value.(string)
+		got = append(got, name)
+	}
+	if want := []string{"t3.nano", "t3.micro", "t3.small", "t3.medium"}; !slices.Equal(got, want) {
+		t.Fatalf("InstanceType enum = %v, want %v", got, want)
 	}
 }

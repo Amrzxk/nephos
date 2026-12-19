@@ -207,6 +207,7 @@ E2E_SCRIPTS := \
 	tests/appliance-cli-smoke.sh \
 	tests/vpc-subnet-smoke.sh \
 	tests/instance-ping-smoke.sh \
+	tests/instance-types-smoke.sh \
 	tests/reset-smoke.sh \
 	tests/m1-e2e.sh
 

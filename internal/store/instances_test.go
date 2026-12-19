@@ -20,7 +20,7 @@ func TestInstanceMigrationUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, migration := range []string{initialMigration, idempotencyResultMigration, deletionIntentMigration} {
+	for _, migration := range []string{migrationSQL(1), migrationSQL(2), migrationSQL(3)} {
 		if _, err := db.ExecContext(ctx, migration); err != nil {
 			t.Fatal(err)
 		}
@@ -57,7 +57,7 @@ func TestInstanceMigrationUpgrade(t *testing.T) {
 	if err != nil || subnet.Name != "old subnet" || subnet.VPCID != "vpc-old" {
 		t.Fatalf("old data=%+v err=%v", subnet, err)
 	}
-	instance := model.Instance{ID: "i-old", WorkspaceID: "default", SubnetID: subnet.ID, Name: "new", Generation: 1, State: model.InstancePending}
+	instance := model.Instance{ID: "i-old", WorkspaceID: "default", SubnetID: subnet.ID, Name: "new", InstanceType: model.DefaultInstanceType, Generation: 1, State: model.InstancePending}
 	eni := model.ENI{ID: "eni-old", WorkspaceID: "default", InstanceID: instance.ID, SubnetID: subnet.ID, PrivateIP: netip.MustParseAddr("10.0.1.4"), MACAddress: "02:00:00:00:00:01", Generation: 1}
 	err = s.WithTx(ctx, func(tx *Tx) error {
 		var err error
@@ -77,6 +77,53 @@ func TestInstanceMigrationUpgrade(t *testing.T) {
 	got, err := s.GetInstance(ctx, "default", instance.ID)
 	if err != nil || got.RuntimeID != "" || got.DeletionRequested || got.ENI.PrivateIP != eni.PrivateIP {
 		t.Fatalf("snapshot=%+v err=%v", got, err)
+	}
+}
+
+// TestInstanceTypeMigrationKeepsLegacyRows opens a schema-5 database that
+// already holds an instance, as written before M2, and checks that migration
+// 6 gives it the t3.micro type every pre-M2 instance actually ran with.
+func TestInstanceTypeMigrationKeepsLegacyRows(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "schema5.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for version := 1; version <= 5; version++ {
+		if _, err := db.ExecContext(ctx, migrationSQL(version)); err != nil {
+			t.Fatalf("migration %d: %v", version, err)
+		}
+	}
+	for _, query := range []string{
+		"PRAGMA user_version=5",
+		"INSERT INTO kernel_indexes(resource_kind,resource_id) VALUES ('vpc','vpc-a'),('subnet','subnet-a'),('instance','i-a'),('eni','eni-a')",
+		"INSERT INTO vpcs(id,workspace_id,short_index,name,cidr_block) VALUES ('vpc-a','default',1,'a','10.0.0.0/16')",
+		"INSERT INTO subnets(id,workspace_id,vpc_id,short_index,name,cidr_block,availability_zone) VALUES ('subnet-a','default','vpc-a',2,'a','10.0.1.0/24','local-1a')",
+		"INSERT INTO instances(id,workspace_id,subnet_id,short_index,name) VALUES ('i-a','default','subnet-a',3,'a')",
+		"INSERT INTO enis(id,workspace_id,instance_id,subnet_id,short_index,private_ip,mac_address) VALUES ('eni-a','default','i-a','subnet-a',4,'10.0.1.4','02:00:00:00:00:01')",
+	} {
+		if _, err := db.ExecContext(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got, err := s.GetInstance(ctx, "default", "i-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.InstanceType != model.DefaultInstanceType {
+		t.Fatalf("legacy instance type = %q, want %q", got.InstanceType, model.DefaultInstanceType)
+	}
+	if _, err := s.db.ExecContext(ctx, "UPDATE instances SET instance_type='m5.large' WHERE id='i-a'"); err == nil {
+		t.Fatal("instance_type CHECK accepted an unknown type")
 	}
 }
 

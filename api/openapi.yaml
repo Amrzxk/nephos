@@ -253,6 +253,15 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '503':
+          description: >-
+            InsufficientInstanceCapacity (the appliance has too little memory
+            left for this instance type) or ServiceUnavailable (the daemon is
+            not ready)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
     get:
       operationId: listInstances
       security:
@@ -563,6 +572,16 @@ components:
           minLength: 1
           maxLength: 255
         subnet_id: {type: string}
+        instance_type:
+          description: Instance type; t3.micro when omitted.
+          allOf:
+            - $ref: '#/components/schemas/InstanceType'
+    InstanceType:
+      type: string
+      description: >-
+        Burstable t3 sizes. Each sets the instance's memory limit (no swap),
+        a 2-vCPU CPU quota and a task limit.
+      enum: [t3.nano, t3.micro, t3.small, t3.medium]
     Instance:
       type: object
       additionalProperties: false
@@ -574,8 +593,7 @@ components:
         private_ip: {type: string}
         eni_id: {type: string}
         instance_type:
-          type: string
-          enum: [t3.micro]
+          $ref: '#/components/schemas/InstanceType'
         state:
           type: string
           enum: [pending, running, stopping, stopped, shutting-down, terminated, failed]

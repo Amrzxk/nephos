@@ -55,21 +55,6 @@ func (e HealthResponseStatus) Valid() bool {
 	}
 }
 
-// Defines values for InstanceInstanceType.
-const (
-	T3Micro InstanceInstanceType = "t3.micro"
-)
-
-// Valid indicates whether the value is a known member of the InstanceInstanceType enum.
-func (e InstanceInstanceType) Valid() bool {
-	switch e {
-	case T3Micro:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for InstanceState.
 const (
 	InstanceStateFailed       InstanceState = "failed"
@@ -97,6 +82,30 @@ func (e InstanceState) Valid() bool {
 	case InstanceStateStopping:
 		return true
 	case InstanceStateTerminated:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InstanceType.
+const (
+	T3Medium InstanceType = "t3.medium"
+	T3Micro  InstanceType = "t3.micro"
+	T3Nano   InstanceType = "t3.nano"
+	T3Small  InstanceType = "t3.small"
+)
+
+// Valid indicates whether the value is a known member of the InstanceType enum.
+func (e InstanceType) Valid() bool {
+	switch e {
+	case T3Medium:
+		return true
+	case T3Micro:
+		return true
+	case T3Nano:
+		return true
+	case T3Small:
 		return true
 	default:
 		return false
@@ -207,23 +216,25 @@ type HealthResponseStatus string
 
 // Instance defines model for Instance.
 type Instance struct {
-	EniId              string               `json:"eni_id"`
-	Generation         int64                `json:"generation"`
-	Id                 string               `json:"id"`
-	InstanceType       InstanceInstanceType `json:"instance_type"`
-	Name               string               `json:"name"`
-	ObservedGeneration int64                `json:"observed_generation"`
-	PrivateIp          string               `json:"private_ip"`
-	State              InstanceState        `json:"state"`
-	StateReason        string               `json:"state_reason"`
-	SubnetId           string               `json:"subnet_id"`
-}
+	EniId      string `json:"eni_id"`
+	Generation int64  `json:"generation"`
+	Id         string `json:"id"`
 
-// InstanceInstanceType defines model for Instance.InstanceType.
-type InstanceInstanceType string
+	// InstanceType Burstable t3 sizes. Each sets the instance's memory limit (no swap), a 2-vCPU CPU quota and a task limit.
+	InstanceType       InstanceType  `json:"instance_type"`
+	Name               string        `json:"name"`
+	ObservedGeneration int64         `json:"observed_generation"`
+	PrivateIp          string        `json:"private_ip"`
+	State              InstanceState `json:"state"`
+	StateReason        string        `json:"state_reason"`
+	SubnetId           string        `json:"subnet_id"`
+}
 
 // InstanceState defines model for Instance.State.
 type InstanceState string
+
+// InstanceType Burstable t3 sizes. Each sets the instance's memory limit (no swap), a 2-vCPU CPU quota and a task limit.
+type InstanceType string
 
 // InstancesPage defines model for InstancesPage.
 type InstancesPage struct {
@@ -264,8 +275,10 @@ type ResetResult struct {
 
 // RunInstanceRequest defines model for RunInstanceRequest.
 type RunInstanceRequest struct {
-	Name     string `json:"name"`
-	SubnetId string `json:"subnet_id"`
+	// InstanceType Instance type; t3.micro when omitted.
+	InstanceType *InstanceType `json:"instance_type,omitempty"`
+	Name         string        `json:"name"`
+	SubnetId     string        `json:"subnet_id"`
 }
 
 // Subnet defines model for Subnet.
