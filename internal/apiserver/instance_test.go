@@ -150,3 +150,59 @@ func TestInstanceEvents(t *testing.T) {
 		t.Fatalf("instance create absent from authenticated SSE: %v", scanner.Err())
 	}
 }
+
+func TestInstanceTypeAPI(t *testing.T) {
+	ctx := context.Background()
+	s, err := store.Open(ctx, filepath.Join(t.TempDir(), "api.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	network := service.NewNetwork(s, nil, nil)
+	vpc, err := network.CreateVPC(ctx, service.CreateVPCInput{Name: "vpc", CIDRBlock: "10.0.0.0/16"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	subnet, err := network.CreateSubnet(ctx, service.CreateSubnetInput{Name: "subnet", VPCID: vpc.ID, CIDRBlock: "10.0.1.0/24", AvailabilityZone: "local-1a"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	instances := service.NewInstances(s, nil, nil)
+	// Room for one t3.small (2 GiB) or two t3.micro, and at most three instances.
+	instances.LimitCapacity(service.Capacity{InstanceMemoryBytes: 2 << 30, MaxInstances: 3})
+	h := New("secret", version.Get(), func() bool { return true }, network, instances, s, nil)
+	base := "/v1/workspaces/default/instances"
+	run := func(name, typ string) *httptest.ResponseRecorder {
+		body := `{"name":"` + name + `","subnet_id":"` + subnet.ID + `"`
+		if typ != "" {
+			body += `,"instance_type":"` + typ + `"`
+		}
+		return apiRequest(h, http.MethodPost, base, body+"}", "")
+	}
+	for _, tc := range []struct {
+		name, typ, wantType, wantCode string
+		wantStatus                    int
+	}{
+		{name: "unknown", typ: "m5.large", wantStatus: http.StatusBadRequest},
+		{name: "small", typ: "t3.small", wantStatus: http.StatusCreated, wantType: "t3.small"},
+		{name: "full", typ: "t3.nano", wantStatus: http.StatusServiceUnavailable, wantCode: "InsufficientInstanceCapacity"},
+	} {
+		rec := run(tc.name, tc.typ)
+		obj := readObject(t, rec)
+		if rec.Code != tc.wantStatus {
+			t.Fatalf("%s: status %d, want %d: %s", tc.name, rec.Code, tc.wantStatus, rec.Body.String())
+		}
+		if tc.wantType != "" && obj["instance_type"] != tc.wantType {
+			t.Fatalf("%s: instance_type %v, want %s", tc.name, obj["instance_type"], tc.wantType)
+		}
+		if tc.wantCode != "" && obj["code"] != tc.wantCode {
+			t.Fatalf("%s: code %v, want %s", tc.name, obj["code"], tc.wantCode)
+		}
+	}
+	// With no capacity limit configured, an omitted type defaults to t3.micro.
+	unlimited := New("secret", version.Get(), func() bool { return true }, network, service.NewInstances(s, nil, nil), s, nil)
+	rec := apiRequest(unlimited, http.MethodPost, base, `{"name":"default","subnet_id":"`+subnet.ID+`"}`, "")
+	if rec.Code != http.StatusCreated || readObject(t, rec)["instance_type"] != "t3.micro" {
+		t.Fatalf("default type: %d %s", rec.Code, rec.Body.String())
+	}
+}

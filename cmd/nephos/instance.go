@@ -11,10 +11,10 @@ import (
 )
 
 type instanceOptions struct {
-	reference, subnet, output, pageToken string
-	wait                                 bool
-	timeout                              time.Duration
-	limit                                int
+	reference, subnet, instanceType, output, pageToken string
+	wait                                               bool
+	timeout                                            time.Duration
+	limit                                              int
 }
 
 func parseInstanceOptions(verb string, args []string, stderr *os.File) (instanceOptions, error) {
@@ -37,6 +37,7 @@ func parseInstanceOptions(verb string, args []string, stderr *os.File) (instance
 	case "run", "terminate":
 		if verb == "run" {
 			fs.StringVar(&options.subnet, "subnet", "", "subnet name or ID")
+			fs.StringVar(&options.instanceType, "instance-type", "", "t3.nano, t3.micro (default), t3.small or t3.medium")
 		}
 		fs.BoolVar(&options.wait, "wait", false, "wait for running or removal")
 		fs.DurationVar(&options.timeout, "timeout", 2*time.Minute, "wait timeout")
@@ -106,10 +107,15 @@ func instanceCommand(ctx context.Context, api *client.ClientWithResponses, cfg r
 		if err != nil {
 			return err
 		}
+		request := client.RunInstanceRequest{Name: options.reference, SubnetId: subnetID}
+		if options.instanceType != "" {
+			instanceType := client.InstanceType(options.instanceType)
+			request.InstanceType = &instanceType
+		}
 		var response *client.RunInstanceResponse
 		for attempt := 0; attempt < 3; attempt++ {
-			response, err = api.RunInstanceWithResponse(ctx, "default", &client.RunInstanceParams{IdempotencyKey: &key}, client.RunInstanceRequest{Name: options.reference, SubnetId: subnetID})
-			if err == nil && response.StatusCode() != 502 && response.StatusCode() != 503 && response.StatusCode() != 504 {
+			response, err = api.RunInstanceWithResponse(ctx, "default", &client.RunInstanceParams{IdempotencyKey: &key}, request)
+			if err == nil && !retryableRunStatus(response) {
 				break
 			}
 			if attempt < 2 {
@@ -182,4 +188,17 @@ func instanceCommand(ctx context.Context, api *client.ClientWithResponses, cfg r
 		return writeResource(stdout, *response.JSON202, options.output)
 	}
 	return fmt.Errorf("unknown instance command %q", verb)
+}
+
+// retryableRunStatus reports a gateway or readiness failure worth retrying.
+// InsufficientInstanceCapacity is also a 503, but retrying it within seconds
+// cannot help, so it is reported at once.
+func retryableRunStatus(response *client.RunInstanceResponse) bool {
+	switch response.StatusCode() {
+	case 502, 504:
+		return true
+	case 503:
+		return response.JSON503 == nil || response.JSON503.Code != "InsufficientInstanceCapacity"
+	}
+	return false
 }

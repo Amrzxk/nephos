@@ -19,7 +19,7 @@ func (s *server) checkInstances(w http.ResponseWriter) bool {
 func instanceResponse(instance model.Instance) generated.Instance {
 	return generated.Instance{Id: instance.ID, Name: instance.Name, SubnetId: instance.SubnetID,
 		PrivateIp: instance.ENI.PrivateIP.String(), EniId: instance.ENI.ID,
-		InstanceType: generated.InstanceInstanceType(instance.InstanceType), State: generated.InstanceState(instance.State),
+		InstanceType: generated.InstanceType(instance.InstanceType), State: generated.InstanceState(instance.State),
 		StateReason: instance.StateReason, Generation: instance.Generation, ObservedGeneration: instance.ObservedGeneration}
 }
 
@@ -35,7 +35,11 @@ func (s *server) RunInstance(w http.ResponseWriter, r *http.Request, workspace g
 	if params.IdempotencyKey != nil {
 		key = *params.IdempotencyKey
 	}
-	instance, err := s.instances.Run(r.Context(), service.RunInstanceInput{Name: body.Name, SubnetID: body.SubnetId}, key)
+	input := service.RunInstanceInput{Name: body.Name, SubnetID: body.SubnetId}
+	if body.InstanceType != nil {
+		input.InstanceType = string(*body.InstanceType)
+	}
+	instance, err := s.instances.Run(r.Context(), input, key)
 	if err != nil {
 		writeServiceError(w, err)
 		return

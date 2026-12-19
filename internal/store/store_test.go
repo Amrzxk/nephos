@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 func TestOpenMigratesAndReopensWithoutLosingState(t *testing.T) {
@@ -109,7 +110,7 @@ func TestOpenUpgradesVersionOneWithoutLosingEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.ExecContext(ctx, initialMigration); err != nil {
+	if _, err := tx.ExecContext(ctx, migrationSQL(1)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tx.ExecContext(ctx, "PRAGMA user_version = 1"); err != nil {
@@ -160,10 +161,10 @@ func TestOpenUpgradesVersionTwoAndPreservesDeleteIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.ExecContext(ctx, initialMigration); err != nil {
+	if _, err := tx.ExecContext(ctx, migrationSQL(1)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.ExecContext(ctx, idempotencyResultMigration); err != nil {
+	if _, err := tx.ExecContext(ctx, migrationSQL(2)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tx.ExecContext(ctx, "PRAGMA user_version = 2"); err != nil {
@@ -280,5 +281,23 @@ func TestOpenHonorsCanceledContext(t *testing.T) {
 	}
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled open error=%v", err)
+	}
+}
+
+func TestLoadMigrationsRejectsGaps(t *testing.T) {
+	for name, files := range map[string]fstest.MapFS{
+		"gap":        {"migrations/0001_a.sql": {Data: []byte("a")}, "migrations/0003_c.sql": {Data: []byte("c")}},
+		"unnumbered": {"migrations/0001_a.sql": {Data: []byte("a")}, "migrations/extra.sql": {Data: []byte("x")}},
+	} {
+		if _, err := loadMigrations(files); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
+	}
+	got, err := loadMigrations(fstest.MapFS{"migrations/0002_b.sql": {Data: []byte("b")}, "migrations/0001_a.sql": {Data: []byte("a")}})
+	if err != nil || len(got) != 2 || got[0] != "a" || got[1] != "b" {
+		t.Fatalf("ordered load = %q, %v", got, err)
+	}
+	if migrationsErr != nil || schemaVersion < 6 {
+		t.Fatalf("embedded migrations: version %d, err %v", schemaVersion, migrationsErr)
 	}
 }
