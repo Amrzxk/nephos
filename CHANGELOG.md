@@ -13,6 +13,10 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
 
 ### Added
 
+- **M1 complete.** The demo in `docs/demos/M1.md` passed on Windows 10 with
+  WSL2 and Docker Desktop from both PowerShell (`nephos.exe`) and WSL
+  (`bin/nephos`); the logs are kept in `docs/demos/M1-windows-qa/`. All eight
+  M1 acceptance criteria are now ticked.
 - **M1 — replayable demo and `make e2e` (slice 4E).** `docs/demos/M1.md` is
   the manual demo and the Windows 10 QA record; `tests/m1-e2e.sh` replays it
   with assertions (cross-subnet ping, restart keeping IPs and a root-filesystem

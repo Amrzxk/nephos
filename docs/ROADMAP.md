@@ -1,6 +1,6 @@
 # Nephos Roadmap
 
-**Status:** M0 complete; M1 code-complete and merged, waiting only on Windows 10 manual QA; M2 active (November 2026). The MVP is **v0.1.0 = milestones M0–M8**. This file is the single place that records milestone progress.
+**Status:** M0 and M1 complete; M2 active (December 2026). The MVP is **v0.1.0 = milestones M0–M8**. This file is the single place that records milestone progress.
 
 ## How this roadmap works
 
@@ -186,7 +186,7 @@ nephos reset
 **Acceptance criteria:**
 
 - [x] The demo runs from locally built appliance and development AMI images as an automated e2e test on GitHub Actions `ubuntu-24.04`. Evidence: `tests/m1-e2e.sh` in [main CI run 43489497067](https://github.com/Amrzxk/nephos/actions/runs/43489497067).
-- [ ] The demo passes manually on Windows 10 with WSL2 and Docker Desktop. Open: the maintainer's PowerShell and WSL passes are recorded in [docs/demos/M1.md](demos/M1.md). (The automated demo already passed under WSL2 and Docker Desktop on Windows 10 on 2026-11-13.)
+- [x] The demo passes manually on Windows 10 with WSL2 and Docker Desktop. Evidence: the PowerShell (`nephos.exe`) and WSL (`bin/nephos`) passes of 2026-12-19 on commit 22e128d, recorded with full logs in [docs/demos/M1.md](demos/M1.md#windows-10-manual-qa-record).
 - [x] Instances in different subnets of one VPC can reach each other. Instances in different VPCs, even with overlapping CIDRs, cannot. Evidence: `tests/instance-ping-smoke.sh` (bidirectional cross-subnet ICMP; overlapping-VPC isolation with a remote-only witness) in [main CI run 43489497067](https://github.com/Amrzxk/nephos/actions/runs/43489497067).
 - [x] `nephos down && nephos up` restores VPCs, subnets, running instances, their private IPs, and a file written to an instance's root filesystem. Evidence: `tests/instance-ping-smoke.sh` and `tests/m1-e2e.sh` in [main CI run 43489497067](https://github.com/Amrzxk/nephos/actions/runs/43489497067).
 - [x] `nephos reset` leaves the default workspace empty and zero Nephos kernel or Podman leaks. `nephos reset --hard` removes the old container and volume, then starts a fresh appliance with empty state. Evidence: `tests/reset-smoke.sh` in [main CI run 43489497067](https://github.com/Amrzxk/nephos/actions/runs/43489497067).
