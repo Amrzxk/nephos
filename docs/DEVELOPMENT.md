@@ -201,13 +201,17 @@ For `delete --wait -o json`, the output is the original API-accepted deletion
 object; the successful exit code confirms that the later GET returned 404.
 
 Run two instances in different subnets, then send real packets through their
-VPC. M1 fixes the type at `t3.micro` (2 vCPU, 1 GiB, 512 tasks):
+VPC. Instances default to `t3.micro` (2 vCPU, 1 GiB, 512 tasks); pass
+`--instance-type t3.nano|t3.micro|t3.small|t3.medium` to choose another.
+The memory limits of all instances may total 4× the appliance memory
+(16 GiB with the default `--memory 4g`); beyond that, `instance run` fails
+with `InsufficientInstanceCapacity`:
 
 ```bash
 bin/nephos subnet create 'App β' --vpc 'Lab East' \
   --cidr-block 10.0.2.0/24 --availability-zone local-1b --wait
 bin/nephos instance run one --subnet 'App α' --wait -o json
-bin/nephos instance run two --subnet 'App β' --wait -o json
+bin/nephos instance run two --subnet 'App β' --instance-type t3.nano --wait -o json
 bin/nephos instance list --limit 50 -o json
 bin/nephos console one -- ping -c 3 10.0.2.4
 bin/nephos console one                 # local terminal required; interactive Bash

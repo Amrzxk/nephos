@@ -332,8 +332,13 @@ Risks whose mitigation lands in **M0–M8** must be mitigated before v0.1.0 (see
 - **Risk:** learners experiment. Fork bombs, memory hogs, and disks filled inside instances, or runaway reconcile loops, degrade the appliance or the host.
 - **Mitigation:**
   - pids, memory, and CPU limits per instance, and limits on the appliance itself.
-  - M1 slice 3 enforces `t3.micro` at 2 vCPU, 1 GiB and 512 tasks
-    (processes plus threads). This Nephos ceiling is not a reservation; the
+  - Every instance type has a memory limit with no swap, a 2-vCPU CPU
+    quota and a task limit (`t3.micro`: 1 GiB and 512 tasks, processes plus
+    threads). `tests/instance-types-smoke.sh` OOM-kills a process inside a
+    `t3.nano` and checks that the instance, the appliance and nephosd
+    survive. Memory limits may overcommit the appliance 4×; nephosd runs at
+    `oom_score_adj` −900 so a shared shortage kills instance processes
+    first. This Nephos ceiling is not a reservation; the
     appliance's aggregate default of 4096 still applies. Tests inspect real
     cgroup values and bound task creation in an isolated instance, verifying
     creation fails at the ceiling, existing tasks survive, workers are

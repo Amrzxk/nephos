@@ -64,9 +64,14 @@ Nephos IMDS.
 6. **Instance types** are a static table, `t3.nano`, `t3.micro`, `t3.small` and `t3.medium`,
    with the AWS vCPU and memory figures and pids scaled to memory. Limits are applied
    through Podman cgroup settings.
-   - A capacity check compares the sum of running instances' memory against the
-     appliance memory minus a fixed 512 MiB reserve, and fails with
-     `InsufficientInstanceCapacity`.
+   - A capacity check compares the sum of the memory limits of instances that hold
+     capacity (pending, running, stopping, shutting-down) against 4× the appliance
+     memory, the overcommit in ARCHITECTURE §12, and fails with
+     `InsufficientInstanceCapacity`. (Corrected on 2026-12-19: the first draft used
+     the appliance memory minus a 512 MiB reserve, which contradicted ARCHITECTURE
+     and fit only three `t3.micro` in the default appliance, fewer than labs need.)
+     nephosd lowers its own `oom_score_adj` so a shared memory shortage kills
+     instance processes first.
    - The running-instance quota defaults to 20.
 7. **Lifecycle.**
    - `stop` runs `podman stop` (SIGRTMIN+3, so systemd shuts down cleanly) and keeps the
