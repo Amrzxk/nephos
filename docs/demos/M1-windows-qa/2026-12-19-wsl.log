@@ -1,0 +1,78 @@
+
+$ nephos up
+Nephos appliance ready at http://127.0.0.1:7788
+[exit 0]
+
+$ nephos vpc create lab --cidr-block 10.0.0.0/16
+vpc-3f7c563d57a336a24	lab	10.0.0.0/16	pending
+[exit 0]
+
+$ nephos subnet create a --vpc lab --cidr-block 10.0.1.0/24 --availability-zone local-1a
+subnet-3bcf9d044624e9245	a	vpc-3f7c563d57a336a24	10.0.1.0/24	pending
+[exit 0]
+
+$ nephos subnet create b --vpc lab --cidr-block 10.0.2.0/24 --availability-zone local-1b
+subnet-cc4e2f6eec80da89a	b	vpc-3f7c563d57a336a24	10.0.2.0/24	pending
+[exit 0]
+
+$ nephos instance run one --subnet a --wait
+i-911fec0098812e85c	one	subnet-3bcf9d044624e9245	10.0.1.4	running
+[exit 0]
+
+$ nephos instance run two --subnet b --wait
+i-1059bcc708a92bcc1	two	subnet-cc4e2f6eec80da89a	10.0.2.4	running
+[exit 0]
+
+$ nephos console one -- ping -c 3 10.0.2.4
+Nephos serial/exec console (authenticated network-access exception)
+PING 10.0.2.4 (10.0.2.4) 56(84) bytes of data.
+64 bytes from 10.0.2.4: icmp_seq=1 ttl=63 time=0.077 ms
+64 bytes from 10.0.2.4: icmp_seq=2 ttl=63 time=0.111 ms
+64 bytes from 10.0.2.4: icmp_seq=3 ttl=63 time=0.045 ms
+
+--- 10.0.2.4 ping statistics ---
+3 packets transmitted, 3 received, 0% packet loss, time 2165ms
+rtt min/avg/max/mdev = 0.045/0.077/0.111/0.026 ms
+[exit 0]
+
+$ nephos console one -- sh -c echo hello > /root/marker
+Nephos serial/exec console (authenticated network-access exception)
+[exit 0]
+
+$ nephos down
+Nephos appliance stopped; data volume preserved
+[exit 0]
+
+$ nephos up
+Nephos appliance ready at http://127.0.0.1:7788
+[exit 0]
+
+$ nephos console one -- ping -c 3 10.0.2.4
+Nephos serial/exec console (authenticated network-access exception)
+PING 10.0.2.4 (10.0.2.4) 56(84) bytes of data.
+64 bytes from 10.0.2.4: icmp_seq=1 ttl=63 time=0.100 ms
+64 bytes from 10.0.2.4: icmp_seq=2 ttl=63 time=0.042 ms
+64 bytes from 10.0.2.4: icmp_seq=3 ttl=63 time=0.052 ms
+
+--- 10.0.2.4 ping statistics ---
+3 packets transmitted, 3 received, 0% packet loss, time 2133ms
+rtt min/avg/max/mdev = 0.042/0.064/0.100/0.025 ms
+[exit 0]
+
+$ nephos console one -- cat /root/marker
+Nephos serial/exec console (authenticated network-access exception)
+hello
+[exit 0]
+
+$ nephos reset
+Removing all instances, subnets and VPCs in workspace default...
+Workspace default is empty; the leak check found no Nephos objects.
+[exit 0]
+
+$ nephos vpc list
+[exit 0]
+
+$ nephos down --purge --yes
+Removed the Nephos appliance container and its data volume
+[exit 0]
+ALL STEPS PASSED

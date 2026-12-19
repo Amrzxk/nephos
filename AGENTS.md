@@ -18,9 +18,9 @@ for the product boundary.
 
 ## Current milestone
 
-M0 is complete. M1 (appliance, SQLite store and reconcilers, VPCs, subnets,
-instances that ping across subnets, restart recovery, reset, e2e demo) is
-merged; only its Windows 10 manual-QA box is open. The active milestone is
+M0 and M1 are complete. M1 delivered the appliance, SQLite store and
+reconcilers, VPCs, subnets, instances that ping across subnets, restart
+recovery, reset and the e2e demo. The active milestone is
 **M2** in [docs/ROADMAP.md](docs/ROADMAP.md): instance types and lifecycle, key
 pairs, a cloud-init AMI, IMDS and VPC DNS. Its design and slices are in the
 [M2 plan](docs/superpowers/plans/2026-11-13-m2-real-machines.md). The
