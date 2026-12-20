@@ -195,6 +195,9 @@ jobs:
       - name: Check instance types, OOM containment and capacity
         run: bash tests/instance-types-smoke.sh
 
+      - name: Check instance stop, start and reboot
+        run: bash tests/instance-lifecycle-smoke.sh
+
       - name: Check soft reset, hard reset and purge
         run: bash tests/reset-smoke.sh
 

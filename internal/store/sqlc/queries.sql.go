@@ -147,7 +147,7 @@ func (q *Queries) GetIdempotency(ctx context.Context, arg GetIdempotencyParams) 
 }
 
 const getInstance = `-- name: GetInstance :one
-SELECT id, workspace_id, subnet_id, short_index, name, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, runtime_id, provisioned, instance_type FROM instances WHERE id = ? AND workspace_id = ?
+SELECT id, workspace_id, subnet_id, short_index, name, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, runtime_id, provisioned, instance_type, stop_requested, reboot_requested FROM instances WHERE id = ? AND workspace_id = ?
 `
 
 type GetInstanceParams struct {
@@ -174,12 +174,14 @@ func (q *Queries) GetInstance(ctx context.Context, arg GetInstanceParams) (Insta
 		&i.RuntimeID,
 		&i.Provisioned,
 		&i.InstanceType,
+		&i.StopRequested,
+		&i.RebootRequested,
 	)
 	return i, err
 }
 
 const getInstanceByName = `-- name: GetInstanceByName :one
-SELECT id, workspace_id, subnet_id, short_index, name, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, runtime_id, provisioned, instance_type FROM instances WHERE workspace_id = ? AND name = ?
+SELECT id, workspace_id, subnet_id, short_index, name, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, runtime_id, provisioned, instance_type, stop_requested, reboot_requested FROM instances WHERE workspace_id = ? AND name = ?
 `
 
 type GetInstanceByNameParams struct {
@@ -206,6 +208,8 @@ func (q *Queries) GetInstanceByName(ctx context.Context, arg GetInstanceByNamePa
 		&i.RuntimeID,
 		&i.Provisioned,
 		&i.InstanceType,
+		&i.StopRequested,
+		&i.RebootRequested,
 	)
 	return i, err
 }
@@ -545,7 +549,7 @@ func (q *Queries) ListENIAddresses(ctx context.Context, subnetID string) ([]stri
 }
 
 const listInstancePage = `-- name: ListInstancePage :many
-SELECT id, workspace_id, subnet_id, short_index, name, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, runtime_id, provisioned, instance_type FROM instances WHERE workspace_id = ? AND id > ? ORDER BY id LIMIT ?
+SELECT id, workspace_id, subnet_id, short_index, name, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, runtime_id, provisioned, instance_type, stop_requested, reboot_requested FROM instances WHERE workspace_id = ? AND id > ? ORDER BY id LIMIT ?
 `
 
 type ListInstancePageParams struct {
@@ -579,6 +583,8 @@ func (q *Queries) ListInstancePage(ctx context.Context, arg ListInstancePagePara
 			&i.RuntimeID,
 			&i.Provisioned,
 			&i.InstanceType,
+			&i.StopRequested,
+			&i.RebootRequested,
 		); err != nil {
 			return nil, err
 		}
@@ -922,6 +928,38 @@ func (q *Queries) RetainTerminatingRuntimeID(ctx context.Context, arg RetainTerm
 	return result.RowsAffected()
 }
 
+const setInstancePower = `-- name: SetInstancePower :execrows
+UPDATE instances SET stop_requested = ?, reboot_requested = ?, state = ?, state_reason = '',
+    generation = generation + 1, updated_at = ?
+WHERE id = ? AND workspace_id = ? AND deletion_requested = 0 AND generation = ?
+`
+
+type SetInstancePowerParams struct {
+	StopRequested   int64
+	RebootRequested int64
+	State           string
+	UpdatedAt       int64
+	ID              string
+	WorkspaceID     string
+	Generation      int64
+}
+
+func (q *Queries) SetInstancePower(ctx context.Context, arg SetInstancePowerParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setInstancePower,
+		arg.StopRequested,
+		arg.RebootRequested,
+		arg.State,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.Generation,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateInstanceENIStatus = `-- name: UpdateInstanceENIStatus :exec
 UPDATE enis SET state = ?, state_reason = ?, observed_generation = ?, updated_at = ?
 WHERE id = ? AND workspace_id = ?
@@ -949,7 +987,8 @@ func (q *Queries) UpdateInstanceENIStatus(ctx context.Context, arg UpdateInstanc
 }
 
 const updateInstanceStatus = `-- name: UpdateInstanceStatus :exec
-UPDATE instances SET state = ?, state_reason = ?, observed_generation = ?, updated_at = ?, provisioned = ?
+UPDATE instances SET state = ?, state_reason = ?, observed_generation = ?, updated_at = ?, provisioned = ?,
+    reboot_requested = ?
 WHERE id = ? AND workspace_id = ?
 `
 
@@ -959,6 +998,7 @@ type UpdateInstanceStatusParams struct {
 	ObservedGeneration int64
 	UpdatedAt          int64
 	Provisioned        int64
+	RebootRequested    int64
 	ID                 string
 	WorkspaceID        string
 }
@@ -970,6 +1010,7 @@ func (q *Queries) UpdateInstanceStatus(ctx context.Context, arg UpdateInstanceSt
 		arg.ObservedGeneration,
 		arg.UpdatedAt,
 		arg.Provisioned,
+		arg.RebootRequested,
 		arg.ID,
 		arg.WorkspaceID,
 	)

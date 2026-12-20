@@ -59,6 +59,23 @@ func resolveInstance(ctx context.Context, api *client.ClientWithResponses, refer
 }
 
 func waitInstance(ctx context.Context, api *client.ClientWithResponses, id string, deleting bool, timeout, interval time.Duration) (client.Instance, error) {
+	if deleting {
+		return waitInstanceUntil(ctx, api, id, nil, timeout, interval)
+	}
+	return waitInstanceUntil(ctx, api, id, inState(client.InstanceStateRunning), timeout, interval)
+}
+
+// inState waits for the instance to converge to state at its current generation.
+func inState(state client.InstanceState) func(client.Instance) bool {
+	return func(instance client.Instance) bool {
+		return instance.State == state && instance.ObservedGeneration == instance.Generation
+	}
+}
+
+// waitInstanceUntil polls until done reports true, or, with a nil done,
+// until the instance is gone. A failed instance ends the wait with its reason.
+func waitInstanceUntil(ctx context.Context, api *client.ClientWithResponses, id string, done func(client.Instance) bool, timeout, interval time.Duration) (client.Instance, error) {
+	deleting := done == nil
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	for {
@@ -77,7 +94,7 @@ func waitInstance(ctx context.Context, api *client.ClientWithResponses, id strin
 			if instance.State == client.InstanceStateFailed {
 				return client.Instance{}, fmt.Errorf("instance %s failed: %s", id, instance.StateReason)
 			}
-			if !deleting && instance.State == client.InstanceStateRunning {
+			if !deleting && done(instance) {
 				return instance, nil
 			}
 		}

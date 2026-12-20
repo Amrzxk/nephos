@@ -76,7 +76,9 @@ Nephos IMDS.
 7. **Lifecycle.**
    - `stop` runs `podman stop` (SIGRTMIN+3, so systemd shuts down cleanly) and keeps the
      root and the ENI/IP. `start` reuses both.
-   - `reboot` runs `podman restart`.
+   - `reboot` is a clean stop followed by the reconciler's own admitted start
+     (corrected on 2026-12-20: `podman restart` would run the createRuntime hook
+     without an admitted Start, which the hook refuses).
    - A terminated instance becomes a `terminated` row whose resources are released; a
      sweep deletes it after one hour.
    - State names follow EC2: `pending`, `running`, `stopping`, `stopped`, `shutting-down`
@@ -100,6 +102,9 @@ Nephos IMDS.
 | **2B** | `images/amis/ubuntu-24.04` (sshd, cloud-init), the AMI table with digests, key pairs, IMDS with v1/v2 | IMDS golden tests, including a dated path and v1 getting 401 when tokens are required. A smoke test where user data writes a marker and `ubuntu`'s authorized_keys holds the key. SSH works between two instances. Boot-to-sshd median under 5 s. |
 | **2C** | The VPC DNS resolver and the VPC DNS attributes | Resolver unit tests. A smoke test where `curl http://ip-10-0-1-4.local-1.compute.internal` works from another instance with no IGW. A connectivity-matrix row. |
 | **2D** | Reproducible AMI build in CI (pinned base by digest, `SOURCE_DATE_EPOCH`, two builds compared), the M2 demo as `tests/m2-e2e.sh` in `make e2e`, `docs/demos/M2.md`, closure | CI evidence for every box. |
+
+2A ships as three PRs: 2A-1 (instance types, capacity and quota), 2A-2 (stop,
+start and reboot) and 2A-3 (terminated retention and `console-output`).
 
 Order: 2A → 2B → 2C → 2D. 2B carries the most risk, and its parts, such as the AMI
 and cloud-init, were already de-risked by SP4.

@@ -17,6 +17,9 @@ func TestInstanceContract(t *testing.T) {
 		{http.MethodGet, collection, "listInstances", "InstancesPage", 200},
 		{http.MethodGet, collection + "/{id}", "getInstance", "Instance", 200},
 		{http.MethodDelete, collection + "/{id}", "terminateInstance", "Instance", 202},
+		{http.MethodPost, collection + "/{id}/stop", "stopInstance", "Instance", 202},
+		{http.MethodPost, collection + "/{id}/start", "startInstance", "Instance", 202},
+		{http.MethodPost, collection + "/{id}/reboot", "rebootInstance", "Instance", 202},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			op := operation(t, doc, tc.path, tc.method)
@@ -43,7 +46,7 @@ func TestInstanceContract(t *testing.T) {
 					t.Errorf("missing typed %d error", status)
 				}
 			}
-			if tc.method == http.MethodPost {
+			if tc.id == "runInstance" {
 				if !hasParameter(op, "header", "Idempotency-Key") {
 					t.Error("Idempotency-Key absent")
 				}
@@ -55,7 +58,10 @@ func TestInstanceContract(t *testing.T) {
 					t.Error("RunInstanceRequest absent")
 				}
 			}
-			if tc.id == "runInstance" {
+			if tc.id != "runInstance" && op.RequestBody != nil {
+				t.Error("instance actions take no request body")
+			}
+			if tc.id == "runInstance" || tc.id == "startInstance" {
 				ref := op.Responses.Status(503)
 				if ref == nil || ref.Value == nil || ref.Value.Content["application/json"] == nil {
 					t.Error("missing typed 503 for InsufficientInstanceCapacity")

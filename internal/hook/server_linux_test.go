@@ -53,7 +53,7 @@ func hookRows(t *testing.T) (*store.Store, model.Instance, string) {
 	return s, instance, path
 }
 func TestHookIdentity(t *testing.T) {
-	for _, kind := range []string{"wrong-container", "absent", "deleting", "self", "stale", "zero", "unknown-field", "missing-eni"} {
+	for _, kind := range []string{"wrong-container", "absent", "deleting", "stopped", "self", "stale", "zero", "unknown-field", "missing-eni"} {
 		t.Run(kind, func(t *testing.T) {
 			s, instance, path := hookRows(t)
 			ctx := context.Background()
@@ -69,6 +69,12 @@ func TestHookIdentity(t *testing.T) {
 				request.InstanceID = "i-00000000000000000"
 			case "deleting":
 				if err := service.NewInstances(s, nil, nil).Terminate(ctx, instance.ID); err != nil {
+					t.Fatal(err)
+				}
+			case "stopped":
+				// A stop request after the runtime ID was recorded: nothing may
+				// plumb a namespace for an instance whose desired state is stopped.
+				if _, err := service.NewInstances(s, nil, nil).Stop(ctx, instance.ID); err != nil {
 					t.Fatal(err)
 				}
 			case "stale":
@@ -95,6 +101,11 @@ func TestHookIdentity(t *testing.T) {
 			handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/plumb", strings.NewReader(string(body))))
 			if recorder.Code < 400 || plumber.calls != 0 {
 				t.Fatalf("unsafe %s accepted %d calls=%d", kind, recorder.Code, plumber.calls)
+			}
+			// Desired-state refusals come from the SQLite check (409), before
+			// any namespace is opened (403 for this test's own PID).
+			if (kind == "stopped" || kind == "deleting") && recorder.Code != http.StatusConflict {
+				t.Fatalf("%s refused by %d, not by the desired-state check", kind, recorder.Code)
 			}
 		})
 	}

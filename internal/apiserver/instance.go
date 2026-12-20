@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/Amrzxk/nephos/internal/apiserver/generated"
@@ -90,6 +91,34 @@ func (s *server) TerminateInstance(w http.ResponseWriter, r *http.Request, works
 		return
 	}
 	instance, err := s.instances.TerminateSnapshot(r.Context(), id)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, instanceResponse(instance))
+}
+
+func (s *server) StopInstance(w http.ResponseWriter, r *http.Request, workspace generated.Workspace, id generated.ResourceID) {
+	s.instancePower(w, r, workspace, id, s.instances.Stop)
+}
+
+func (s *server) StartInstance(w http.ResponseWriter, r *http.Request, workspace generated.Workspace, id generated.ResourceID) {
+	s.instancePower(w, r, workspace, id, s.instances.Start)
+}
+
+func (s *server) RebootInstance(w http.ResponseWriter, r *http.Request, workspace generated.Workspace, id generated.ResourceID) {
+	s.instancePower(w, r, workspace, id, s.instances.Reboot)
+}
+
+// instancePower serves one stop, start or reboot request. Taking a method
+// value of a nil *service.Instances is safe; checkInstances runs before it is
+// called.
+func (s *server) instancePower(w http.ResponseWriter, r *http.Request, workspace generated.Workspace, id generated.ResourceID,
+	change func(context.Context, string) (model.Instance, error)) {
+	if !checkWorkspace(w, workspace) || !s.checkInstances(w) {
+		return
+	}
+	instance, err := change(r.Context(), id)
 	if err != nil {
 		writeServiceError(w, err)
 		return

@@ -9,6 +9,8 @@ type InstanceState string
 const (
 	InstancePending      InstanceState = "pending"
 	InstanceRunning      InstanceState = "running"
+	InstanceStopping     InstanceState = "stopping"
+	InstanceStopped      InstanceState = "stopped"
 	InstanceShuttingDown InstanceState = "shutting-down"
 	InstanceFailed       InstanceState = "failed"
 )
@@ -27,9 +29,15 @@ type Instance struct {
 	Generation         int64
 	ObservedGeneration int64
 	DeletionRequested  bool
-	RuntimeID          string
-	Provisioned        bool // internal preservation history, never a learner API option
-	ENI                ENI
+	// StopRequested is the desired power state: the learner stopped the
+	// instance and has not started it again.
+	StopRequested bool
+	// RebootRequested is a one-shot request, cleared once the reconciler
+	// observes the instance running again at the requesting generation.
+	RebootRequested bool
+	RuntimeID       string
+	Provisioned     bool // internal preservation history, never a learner API option
+	ENI             ENI
 }
 
 // ENI owns an instance's stable private address and link identity.

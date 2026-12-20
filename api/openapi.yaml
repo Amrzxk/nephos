@@ -326,6 +326,90 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /v1/workspaces/{workspace}/instances/{id}/stop:
+    parameters:
+      - $ref: '#/components/parameters/Workspace'
+      - $ref: '#/components/parameters/ResourceID'
+    post:
+      operationId: stopInstance
+      description: >-
+        Cleanly shuts the instance down (stopping, then stopped). The root filesystem, ENI and private IP are kept, and a stopped instance holds no capacity. Stopping a stopped instance changes nothing. A terminating instance answers IncorrectInstanceState (409).
+      security:
+        - bearerAuth: []
+      responses:
+        '202':
+          description: Request accepted; the instance converges asynchronously
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Instance'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/workspaces/{workspace}/instances/{id}/start:
+    parameters:
+      - $ref: '#/components/parameters/Workspace'
+      - $ref: '#/components/parameters/ResourceID'
+    post:
+      operationId: startInstance
+      description: >-
+        Boots a stopped instance on the same root filesystem and private IP (pending, then running). Starting a running instance changes nothing; an instance that is still stopping answers IncorrectInstanceState (409). Starting needs capacity like a launch.
+      security:
+        - bearerAuth: []
+      responses:
+        '202':
+          description: Request accepted; the instance converges asynchronously
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Instance'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          description: >-
+            InsufficientInstanceCapacity (the appliance has too little memory
+            left to start this instance) or ServiceUnavailable (the daemon is
+            not ready)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /v1/workspaces/{workspace}/instances/{id}/reboot:
+    parameters:
+      - $ref: '#/components/parameters/Workspace'
+      - $ref: '#/components/parameters/ResourceID'
+    post:
+      operationId: rebootInstance
+      description: >-
+        Restarts a running instance. Its state stays running, as in AWS; observed_generation catches up with generation once it is running again. Any other state answers IncorrectInstanceState (409).
+      security:
+        - bearerAuth: []
+      responses:
+        '202':
+          description: Request accepted; the instance converges asynchronously
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Instance'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /v1/workspaces/{workspace}/instances/{id}/console:
     parameters:
       - $ref: '#/components/parameters/Workspace'

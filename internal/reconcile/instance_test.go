@@ -44,6 +44,7 @@ type instanceTestRuntime struct {
 	creates    int
 	starts     int
 	deletes    int
+	stops      int
 	startErr   error
 	deleteErr  error
 	createHook func()
@@ -120,7 +121,11 @@ func (r *instanceTestRuntime) Inspect(_ context.Context, ref compute.Reference) 
 	defer r.mu.Unlock()
 	return compute.Status{Running: r.running[ref.ID]}, nil
 }
-func (r *instanceTestRuntime) Stop(context.Context, compute.Reference, time.Duration) error {
+func (r *instanceTestRuntime) Stop(_ context.Context, ref compute.Reference, _ time.Duration) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.stops++
+	delete(r.running, ref.ID)
 	return nil
 }
 func (r *instanceTestRuntime) Exec(context.Context, compute.Reference, compute.ExecRequest) (compute.ExecSession, error) {
