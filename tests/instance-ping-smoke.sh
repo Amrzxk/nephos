@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Real-Docker packet/restart path; observers and faults stay in this appliance.
-set -euo pipefail
+set -Eeuo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/unexpected-error.sh"
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 fail() { echo "instance-ping-smoke: $*" >&2; exit 1; }
@@ -122,10 +123,8 @@ done
 passed "reserved-safe independent IPs and eth0 before PID 1"
 
 # Exercise the real authenticated console path, including stdin half-close.
-set +e
-printf 'x\0y' | cli console one -- /bin/sh -c 'cat; printf "tail\000"; printf "err\000" >&2; exit 7' >"$test_home/console.out" 2>"$test_home/console.err"
-console_status=$?
-set -e
+console_status=0
+printf 'x\0y' | cli console one -- /bin/sh -c 'cat; printf "tail\000"; printf "err\000" >&2; exit 7' >"$test_home/console.out" 2>"$test_home/console.err" || console_status=$?
 [ "$console_status" -eq 7 ] || fail "remote exit 7 became $console_status"
 cmp -s "$test_home/console.out" <(printf 'x\0ytail\0') || fail "console stdout bytes changed"
 tail -c 4 "$test_home/console.err" | cmp -s - <(printf 'err\0') || fail "console stderr bytes changed"

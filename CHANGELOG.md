@@ -206,6 +206,14 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
 
 ### Changed
 
+- **Tests — smoke suites explain unexpected exits.** Every `tests/*.sh`
+  suite sources `tests/lib/unexpected-error.sh`, whose ERR trap prints
+  `<suite>: FAIL unexpected error (exit N) at line L: <command>`, with the
+  function call chain and pipeline statuses, when `set -e` stops it outside
+  `fail`; the EXIT cleanup and evidence retention are unchanged. The
+  instance-types and lifecycle smokes keep console stderr in
+  `console.stderr` in their evidence directory and print its tail on
+  failure, instead of discarding it.
 - **API — `subnet_id`, `private_ip` and `eni_id` are optional on
   instances** (M2 slice 2A-3). They are absent once an instance is
   terminated, because its ENI and address are released. Generated Go clients

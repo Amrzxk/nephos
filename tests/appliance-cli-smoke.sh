@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The first-slice contributor path through the real CLI and Docker Engine API.
-set -euo pipefail
+set -Eeuo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/unexpected-error.sh"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"

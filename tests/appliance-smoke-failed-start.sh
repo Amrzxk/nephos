@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Exercise a Docker start failure without leaving Nephos test objects behind.
-set -euo pipefail
+set -Eeuo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/unexpected-error.sh"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
@@ -33,7 +34,9 @@ cleanup() {
         fi
     fi
     if [ -n "$blocker_id" ]; then
-        docker rm -f "$blocker_id" >/dev/null || true
+        # -v: the blocker runs the appliance image without a named volume, so
+        # Docker gave it an anonymous one for /var/lib/nephos.
+        docker rm -f -v "$blocker_id" >/dev/null || true
     fi
     exit "$result"
 }
@@ -60,10 +63,8 @@ docker start "$blocker_id" >/dev/null
 [ "$(docker inspect -f '{{.State.Health.Status}}' "$blocker_id")" = starting ] \
     || fail "Docker did not expose the startup health state"
 
-set +e
-output="$(bash tests/appliance-smoke.sh 2>&1)"
-smoke_result=$?
-set -e
+smoke_result=0
+output="$(bash tests/appliance-smoke.sh 2>&1)" || smoke_result=$?
 [ "$smoke_result" -ne 0 ] || fail "expected smoke startup to fail on occupied port"
 [[ "$output" == *port* ]] || fail "smoke failed for another reason: $output"
 if docker container inspect nephos >/dev/null 2>&1; then

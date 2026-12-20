@@ -5,7 +5,8 @@
 # `nephos up`. Hard reset and purge: prove the old container, volume, data and
 # token are gone, the fresh appliance keeps the old limits, and purge leaves
 # no Nephos Docker object behind.
-set -euo pipefail
+set -Eeuo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/unexpected-error.sh"
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 fail() { echo "reset-smoke: $*" >&2; exit 1; }

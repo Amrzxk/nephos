@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Isolated first-slice appliance check. Never take over existing Nephos state.
-set -euo pipefail
+set -Eeuo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/unexpected-error.sh"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"

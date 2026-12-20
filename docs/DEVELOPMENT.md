@@ -330,6 +330,11 @@ bounded 512-task probe, and instance/network teardown. Its helpers are built
 locally and copied only into the test-owned appliance; they are never shipped.
 Failure evidence stays in the printed `/tmp/nephos-instance-smoke.*` directory;
 cleanup verifies container identity and volume creation time/ownership labels.
+Every suite sources `tests/lib/unexpected-error.sh` after
+`set -Eeuo pipefail`: when a command fails outside an explicit `fail`, its
+ERR trap names the command, line and calling functions before the EXIT
+cleanup runs. Capture an expected failure with `|| status=$?` rather than
+`set +e`, which the trap would still report.
 The [M1 connectivity matrix](tests/M1-connectivity-matrix.md) records the
 exact packet paths and distinguishes local 4A restart proof from pending reset.
 
