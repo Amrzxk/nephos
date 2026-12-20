@@ -13,7 +13,8 @@
 #   With no arguments, every package that has a linux && integration test file
 #   is run. The leak checker package always runs last, because its final test
 #   asserts that the appliance holds no Nephos-owned state before teardown.
-set -euo pipefail
+set -Eeuo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/unexpected-error.sh"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"

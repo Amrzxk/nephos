@@ -11,7 +11,8 @@
 #
 # Requires: make dev-ami appliance build, Docker, jq. Refuses to touch an
 # existing `nephos` container or `nephos-data` volume.
-set -euo pipefail
+set -Eeuo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/unexpected-error.sh"
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 fail() { echo "instance-lifecycle-smoke: FAIL $*" >&2; exit 1; }
@@ -54,15 +55,22 @@ cleanup() {
         rm -r -- "$test_home"
     else
         echo "instance-lifecycle-smoke: evidence retained at $test_home" >&2
+        if [ -s "$test_home/console.stderr" ]; then
+            echo "instance-lifecycle-smoke: last console stderr lines:" >&2
+            tail -n 20 "$test_home/console.stderr" >&2 || true
+        fi
     fi
     exit "$result"
 }
 trap cleanup EXIT
 
 cli() { HOME="$test_home" bin/nephos "$@" </dev/null; }
-on() { local name="$1"; shift; cli console "$name" -- "$@" 2>/dev/null | tr -d '\r'; }
+# Console stderr is noise on success but evidence on failure: keep it, with
+# the command that wrote it, instead of discarding it.
+console_log() { printf '== console %s\n' "$*" >>"$test_home/console.stderr"; }
+on() { local name="$1"; shift; console_log "$name" "$@"; cli console "$name" -- "$@" 2>>"$test_home/console.stderr" | tr -d '\r'; }
 podman_field() { docker exec nephos podman inspect --format "$2" "$1"; }
-reaches_web() { cli console client -- ping -c 2 -W 2 "$web_ip" >/dev/null 2>&1; }
+reaches_web() { console_log client ping -c 2 -W 2 "$web_ip"; cli console client -- ping -c 2 -W 2 "$web_ip" >/dev/null 2>>"$test_home/console.stderr"; }
 
 cli up --memory 3g >/dev/null
 container_id="$(docker inspect -f '{{.Id}}' nephos)"

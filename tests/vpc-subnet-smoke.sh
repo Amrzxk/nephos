@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Real-Docker M1 slice-2 path. Never replace a contributor's appliance state.
-set -euo pipefail
+set -Eeuo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/unexpected-error.sh"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"

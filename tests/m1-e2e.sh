@@ -5,7 +5,8 @@
 #
 # Requires: make dev-ami appliance build, Docker, jq. Refuses to touch an
 # existing `nephos` container or `nephos-data` volume.
-set -euo pipefail
+set -Eeuo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/unexpected-error.sh"
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 fail() { echo "m1-e2e: FAIL $*" >&2; exit 1; }

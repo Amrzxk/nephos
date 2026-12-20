@@ -8,7 +8,8 @@
 #
 # Requires: make dev-ami appliance build, Docker, jq. Refuses to touch an
 # existing `nephos` container or `nephos-data` volume.
-set -euo pipefail
+set -Eeuo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/unexpected-error.sh"
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 fail() { echo "instance-types-smoke: FAIL $*" >&2; exit 1; }
@@ -51,13 +52,20 @@ cleanup() {
         rm -r -- "$test_home"
     else
         echo "instance-types-smoke: evidence retained at $test_home" >&2
+        if [ -s "$test_home/console.stderr" ]; then
+            echo "instance-types-smoke: last console stderr lines:" >&2
+            tail -n 20 "$test_home/console.stderr" >&2 || true
+        fi
     fi
     exit "$result"
 }
 trap cleanup EXIT
 
 cli() { HOME="$test_home" bin/nephos "$@" </dev/null; }
-in_nano() { cli console nano -- "$@" 2>/dev/null; }
+# Console stderr is noise on success but evidence on failure: keep it, with
+# the command that wrote it, instead of discarding it.
+console_log() { printf '== console %s\n' "$*" >>"$test_home/console.stderr"; }
+in_nano() { console_log nano "$@"; cli console nano -- "$@" 2>>"$test_home/console.stderr"; }
 
 # 3 GiB is the smallest appliance; 4x overcommit gives 12 GiB of instance memory.
 cli up --memory 3g >/dev/null
