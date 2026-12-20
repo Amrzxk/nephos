@@ -29,6 +29,7 @@ type server struct {
 	admitConsole    func(context.Context, model.Instance) (context.Context, func() error, error)
 	references      *lifecycle.Registry
 	reset           *service.Reset
+	consoleOutput   ConsoleOutputSource
 }
 
 type consoleRuntime interface {

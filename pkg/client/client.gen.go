@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/oapi-codegen/runtime"
 )
@@ -182,6 +183,17 @@ func (e VpcState) Valid() bool {
 	}
 }
 
+// ConsoleOutput defines model for ConsoleOutput.
+type ConsoleOutput struct {
+	InstanceId string `json:"instance_id"`
+
+	// Output The most recent 64 KiB of the instance's console, as text. Bytes that are not UTF-8 are replaced. Empty until the instance first boots, and for instances launched before console capture existed.
+	Output string `json:"output"`
+
+	// Timestamp When the output was read
+	Timestamp time.Time `json:"timestamp"`
+}
+
 // CreateSubnetRequest defines model for CreateSubnetRequest.
 type CreateSubnetRequest struct {
 	AvailabilityZone CreateSubnetRequestAvailabilityZone `json:"availability_zone"`
@@ -218,20 +230,25 @@ type HealthResponse struct {
 // HealthResponseStatus defines model for HealthResponse.Status.
 type HealthResponseStatus string
 
-// Instance defines model for Instance.
+// Instance A terminated instance stays visible for one hour, as in AWS. Its container, ENI and private IP are released at termination, so subnet_id, private_ip and eni_id are absent once it is terminated.
 type Instance struct {
-	EniId      string `json:"eni_id"`
-	Generation int64  `json:"generation"`
-	Id         string `json:"id"`
+	// EniId Absent once terminated
+	EniId      *string `json:"eni_id,omitempty"`
+	Generation int64   `json:"generation"`
+	Id         string  `json:"id"`
 
 	// InstanceType Burstable t3 sizes. Each sets the instance's memory limit (no swap), a 2-vCPU CPU quota and a task limit.
-	InstanceType       InstanceType  `json:"instance_type"`
-	Name               string        `json:"name"`
-	ObservedGeneration int64         `json:"observed_generation"`
-	PrivateIp          string        `json:"private_ip"`
-	State              InstanceState `json:"state"`
-	StateReason        string        `json:"state_reason"`
-	SubnetId           string        `json:"subnet_id"`
+	InstanceType       InstanceType `json:"instance_type"`
+	Name               string       `json:"name"`
+	ObservedGeneration int64        `json:"observed_generation"`
+
+	// PrivateIp Absent once terminated
+	PrivateIp   *string       `json:"private_ip,omitempty"`
+	State       InstanceState `json:"state"`
+	StateReason string        `json:"state_reason"`
+
+	// SubnetId Absent once terminated
+	SubnetId *string `json:"subnet_id,omitempty"`
 }
 
 // InstanceState defines model for Instance.State.
@@ -534,6 +551,11 @@ type ClientInterface interface {
 	// Authenticated serial console WebSocket, the explicitly labeled exception to learner traffic entering through nx-edge. This is not SSH. Clients negotiate the nephos.console.v1 subprotocol. The complete message framing, limits, and failure semantics are in api/console-v1.md.
 	GetInstanceConsole(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetInstanceConsoleOutput performs a GET /v1/workspaces/{workspace}/instances/{id}/console-output (the `GetInstanceConsoleOutput` operationId) request.
+	//
+	// The most recent 64 KiB the instance wrote to its console (systemd boot messages and anything written to /dev/console), like EC2's GetConsoleOutput. Available while the instance is pending, running, stopping or stopped; a terminated instance answers IncorrectInstanceState (409) because its container is gone.
+	GetInstanceConsoleOutput(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// RebootInstance performs a POST /v1/workspaces/{workspace}/instances/{id}/reboot (the `RebootInstance` operationId) request.
 	//
 	// Restarts a running instance. Its state stays running, as in AWS; observed_generation catches up with generation once it is running again. Any other state answers IncorrectInstanceState (409).
@@ -700,6 +722,21 @@ func (c *Client) GetInstance(ctx context.Context, workspace Workspace, id Resour
 // Authenticated serial console WebSocket, the explicitly labeled exception to learner traffic entering through nx-edge. This is not SSH. Clients negotiate the nephos.console.v1 subprotocol. The complete message framing, limits, and failure semantics are in api/console-v1.md.
 func (c *Client) GetInstanceConsole(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetInstanceConsoleRequest(c.Server, workspace, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetInstanceConsoleOutput performs a GET /v1/workspaces/{workspace}/instances/{id}/console-output (the `GetInstanceConsoleOutput` operationId) request.
+//
+// The most recent 64 KiB the instance wrote to its console (systemd boot messages and anything written to /dev/console), like EC2's GetConsoleOutput. Available while the instance is pending, running, stopping or stopped; a terminated instance answers IncorrectInstanceState (409) because its container is gone.
+func (c *Client) GetInstanceConsoleOutput(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetInstanceConsoleOutputRequest(c.Server, workspace, id)
 	if err != nil {
 		return nil, err
 	}
@@ -1241,6 +1278,47 @@ func NewGetInstanceConsoleRequest(server string, workspace Workspace, id Resourc
 	}
 
 	operationPath := "/v1/workspaces/" + pathParam0 + "/instances/" + pathParam1 + "/console"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetInstanceConsoleOutputRequest constructs an http.Request for the GetInstanceConsoleOutput method
+func NewGetInstanceConsoleOutputRequest(server string, workspace Workspace, id ResourceID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "workspace", workspace, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/v1/workspaces/" + pathParam0 + "/instances/" + pathParam1 + "/console-output"
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1967,6 +2045,13 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetInstanceConsoleWithResponse(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*GetInstanceConsoleResponse, error)
 
+	// GetInstanceConsoleOutputWithResponse performs a GET /v1/workspaces/{workspace}/instances/{id}/console-output (the `GetInstanceConsoleOutput` operationId) request.
+	//
+	// The most recent 64 KiB the instance wrote to its console (systemd boot messages and anything written to /dev/console), like EC2's GetConsoleOutput. Available while the instance is pending, running, stopping or stopped; a terminated instance answers IncorrectInstanceState (409) because its container is gone.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetInstanceConsoleOutputWithResponse(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*GetInstanceConsoleOutputResponse, error)
+
 	// RebootInstanceWithResponse performs a POST /v1/workspaces/{workspace}/instances/{id}/reboot (the `RebootInstance` operationId) request.
 	//
 	// Restarts a running instance. Its state stays running, as in AWS; observed_generation catches up with generation once it is running again. Any other state answers IncorrectInstanceState (409).
@@ -2557,6 +2642,82 @@ func (r GetInstanceConsoleResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetInstanceConsoleResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetInstanceConsoleOutputResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ConsoleOutput
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetInstanceConsoleOutputResponse) GetJSON200() *ConsoleOutput {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetInstanceConsoleOutputResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetInstanceConsoleOutputResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetInstanceConsoleOutputResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetInstanceConsoleOutputResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetInstanceConsoleOutputResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetInstanceConsoleOutputResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetInstanceConsoleOutputResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetInstanceConsoleOutputResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetInstanceConsoleOutputResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -3513,6 +3674,19 @@ func (c *ClientWithResponses) GetInstanceConsoleWithResponse(ctx context.Context
 	return ParseGetInstanceConsoleResponse(rsp)
 }
 
+// GetInstanceConsoleOutputWithResponse performs a GET /v1/workspaces/{workspace}/instances/{id}/console-output (the `GetInstanceConsoleOutput` operationId) request.
+//
+// The most recent 64 KiB the instance wrote to its console (systemd boot messages and anything written to /dev/console), like EC2's GetConsoleOutput. Available while the instance is pending, running, stopping or stopped; a terminated instance answers IncorrectInstanceState (409) because its container is gone.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetInstanceConsoleOutputWithResponse(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*GetInstanceConsoleOutputResponse, error) {
+	rsp, err := c.GetInstanceConsoleOutput(ctx, workspace, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetInstanceConsoleOutputResponse(rsp)
+}
+
 // RebootInstanceWithResponse performs a POST /v1/workspaces/{workspace}/instances/{id}/reboot (the `RebootInstance` operationId) request.
 //
 // Restarts a running instance. Its state stays running, as in AWS; observed_generation catches up with generation once it is running again. Any other state answers IncorrectInstanceState (409).
@@ -4069,6 +4243,67 @@ func ParseGetInstanceConsoleResponse(rsp *http.Response) (*GetInstanceConsoleRes
 			return nil, err
 		}
 		response.JSON429 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetInstanceConsoleOutputResponse parses an HTTP response from a GetInstanceConsoleOutputWithResponse call
+func ParseGetInstanceConsoleOutputResponse(rsp *http.Response) (*GetInstanceConsoleOutputResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetInstanceConsoleOutputResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ConsoleOutput
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 

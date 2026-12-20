@@ -1,6 +1,9 @@
 package model
 
-import "net/netip"
+import (
+	"net/netip"
+	"time"
+)
 
 // InstanceState is an instance's persisted lifecycle state.
 type InstanceState string
@@ -12,8 +15,13 @@ const (
 	InstanceStopping     InstanceState = "stopping"
 	InstanceStopped      InstanceState = "stopped"
 	InstanceShuttingDown InstanceState = "shutting-down"
+	InstanceTerminated   InstanceState = "terminated"
 	InstanceFailed       InstanceState = "failed"
 )
+
+// TerminatedInstanceRetention is how long a terminated instance stays
+// visible, as in AWS. Its resources are released at termination.
+const TerminatedInstanceRetention = time.Hour
 
 // Instance is a consistent desired/observed snapshot, including its primary ENI.
 // RuntimeID is an observed runtime cache identity, not a desired API attribute.

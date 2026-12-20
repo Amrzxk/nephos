@@ -65,6 +65,11 @@ func (s *Instances) changePower(ctx context.Context, id, action string, decide p
 	err := s.store.WithTx(ctx, func(tx *store.Tx) error {
 		current, err := tx.GetInstance(ctx, defaultWorkspace, id)
 		if errors.Is(err, sql.ErrNoRows) {
+			if _, found, err := s.terminated(ctx, tx, id); err != nil {
+				return err
+			} else if found {
+				return incorrectInstanceStateCode(id, "instance is terminated")
+			}
 			return instanceNotFound(id)
 		}
 		if err != nil {

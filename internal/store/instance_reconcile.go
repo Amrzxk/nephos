@@ -97,7 +97,8 @@ func (s *Store) RecordInstance(ctx context.Context, snapshot model.Instance, sta
 	})
 }
 
-// FinishInstanceTermination releases its lease only after owned runtime and ENI teardown.
+// FinishInstanceTermination releases its lease only after owned runtime and ENI
+// teardown, and keeps a terminated record without any of the released resources.
 func (s *Store) FinishInstanceTermination(ctx context.Context, snapshot model.Instance) error {
 	return s.WithTx(ctx, func(tx *Tx) error {
 		current, err := tx.GetInstance(ctx, snapshot.WorkspaceID, snapshot.ID)
@@ -116,8 +117,15 @@ func (s *Store) FinishInstanceTermination(ctx context.Context, snapshot model.In
 		if err := tx.q.DeleteInstance(ctx, sqlc.DeleteInstanceParams{ID: current.ID, WorkspaceID: current.WorkspaceID}); err != nil {
 			return fmt.Errorf("delete instance %s row: %w", current.ID, err)
 		}
+		// The record stays visible as terminated until it expires; the
+		// "deleted" event follows when it is purged.
+		now := time.Now().UTC().Unix()
+		if err := tx.q.InsertTerminatedInstance(ctx, sqlc.InsertTerminatedInstanceParams{ID: current.ID, WorkspaceID: current.WorkspaceID,
+			Name: current.Name, InstanceType: current.InstanceType, Generation: current.Generation, TerminatedAt: now}); err != nil {
+			return fmt.Errorf("record terminated instance %s: %w", current.ID, err)
+		}
 		return tx.AppendEvent(ctx, Event{WorkspaceID: current.WorkspaceID, ResourceType: "instance", ResourceID: current.ID,
-			Action: "deleted", State: "deleted", Generation: current.Generation, CreatedAt: time.Now().UTC().Unix()})
+			Action: "status", State: string(model.InstanceTerminated), Generation: current.Generation, CreatedAt: now})
 	})
 }
 

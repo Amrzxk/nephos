@@ -116,6 +116,9 @@ func TestResetEmptiesWorkspaceInDependencyOrderThenVerifies(t *testing.T) {
 	if got.Workspace != "default" || !got.LeakCheck.Clean || verifier.calls != 1 || !verifier.empty {
 		t.Fatalf("result=%+v calls=%d emptyAtVerify=%v", got, verifier.calls, verifier.empty)
 	}
+	if page, err := instances.List(ctx, 0, ""); err != nil || len(page.Items) != 0 {
+		t.Fatalf("reset left terminated instances visible: %+v %v", page.Items, err)
+	}
 	// Ordering: no subnet may be marked before every instance was gone, and
 	// no VPC before every subnet, or the delete paths would have refused.
 	var events []store.Event
@@ -133,7 +136,9 @@ func TestResetEmptiesWorkspaceInDependencyOrderThenVerifies(t *testing.T) {
 	lastInstanceDeleted, firstSubnetDeleting, lastSubnetDeleted, firstVPCDeleting := int64(0), int64(-1), int64(0), int64(-1)
 	for _, e := range events {
 		switch {
-		case e.ResourceType == "instance" && e.Action == "deleted":
+		// Termination finishes with the terminated status; the record's own
+		// "deleted" event comes from the purge after the workspace is empty.
+		case e.ResourceType == "instance" && e.State == string(model.InstanceTerminated):
 			lastInstanceDeleted = e.ID
 		case e.ResourceType == "subnet" && e.Action == "deleting" && firstSubnetDeleting < 0:
 			firstSubnetDeleting = e.ID

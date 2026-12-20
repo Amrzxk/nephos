@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Amrzxk/nephos/internal/model"
 	"github.com/Amrzxk/nephos/internal/service"
@@ -129,4 +130,8 @@ func (b blockingStore) DesiredSnapshot(context.Context, string) (store.DesiredSt
 	close(b.entered)
 	<-b.release
 	return store.DesiredState{}, errors.New("released")
+}
+
+func (blockingStore) PurgeTerminatedInstances(context.Context, string, time.Time) (int, error) {
+	return 0, nil
 }

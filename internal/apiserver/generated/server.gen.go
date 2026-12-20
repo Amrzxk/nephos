@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/oapi-codegen/runtime"
 )
@@ -181,6 +182,17 @@ func (e VpcState) Valid() bool {
 	}
 }
 
+// ConsoleOutput defines model for ConsoleOutput.
+type ConsoleOutput struct {
+	InstanceId string `json:"instance_id"`
+
+	// Output The most recent 64 KiB of the instance's console, as text. Bytes that are not UTF-8 are replaced. Empty until the instance first boots, and for instances launched before console capture existed.
+	Output string `json:"output"`
+
+	// Timestamp When the output was read
+	Timestamp time.Time `json:"timestamp"`
+}
+
 // CreateSubnetRequest defines model for CreateSubnetRequest.
 type CreateSubnetRequest struct {
 	AvailabilityZone CreateSubnetRequestAvailabilityZone `json:"availability_zone"`
@@ -217,20 +229,25 @@ type HealthResponse struct {
 // HealthResponseStatus defines model for HealthResponse.Status.
 type HealthResponseStatus string
 
-// Instance defines model for Instance.
+// Instance A terminated instance stays visible for one hour, as in AWS. Its container, ENI and private IP are released at termination, so subnet_id, private_ip and eni_id are absent once it is terminated.
 type Instance struct {
-	EniId      string `json:"eni_id"`
-	Generation int64  `json:"generation"`
-	Id         string `json:"id"`
+	// EniId Absent once terminated
+	EniId      *string `json:"eni_id,omitempty"`
+	Generation int64   `json:"generation"`
+	Id         string  `json:"id"`
 
 	// InstanceType Burstable t3 sizes. Each sets the instance's memory limit (no swap), a 2-vCPU CPU quota and a task limit.
-	InstanceType       InstanceType  `json:"instance_type"`
-	Name               string        `json:"name"`
-	ObservedGeneration int64         `json:"observed_generation"`
-	PrivateIp          string        `json:"private_ip"`
-	State              InstanceState `json:"state"`
-	StateReason        string        `json:"state_reason"`
-	SubnetId           string        `json:"subnet_id"`
+	InstanceType       InstanceType `json:"instance_type"`
+	Name               string       `json:"name"`
+	ObservedGeneration int64        `json:"observed_generation"`
+
+	// PrivateIp Absent once terminated
+	PrivateIp   *string       `json:"private_ip,omitempty"`
+	State       InstanceState `json:"state"`
+	StateReason string        `json:"state_reason"`
+
+	// SubnetId Absent once terminated
+	SubnetId *string `json:"subnet_id,omitempty"`
 }
 
 // InstanceState defines model for Instance.State.
@@ -454,6 +471,9 @@ type ServerInterface interface {
 
 	// (GET /v1/workspaces/{workspace}/instances/{id}/console)
 	GetInstanceConsole(w http.ResponseWriter, r *http.Request, workspace Workspace, id ResourceID)
+
+	// (GET /v1/workspaces/{workspace}/instances/{id}/console-output)
+	GetInstanceConsoleOutput(w http.ResponseWriter, r *http.Request, workspace Workspace, id ResourceID)
 
 	// (POST /v1/workspaces/{workspace}/instances/{id}/reboot)
 	RebootInstance(w http.ResponseWriter, r *http.Request, workspace Workspace, id ResourceID)
@@ -771,6 +791,41 @@ func (siw *ServerInterfaceWrapper) GetInstanceConsole(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetInstanceConsole(w, r, workspace, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetInstanceConsoleOutput operation middleware
+func (siw *ServerInterfaceWrapper) GetInstanceConsoleOutput(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace" -------------
+	var workspace Workspace
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace", r.PathValue("workspace"), &workspace, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetInstanceConsoleOutput(w, r, workspace, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1414,6 +1469,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/workspaces/{workspace}/instances/{id}/stop", wrapper.StopInstance)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/workspaces/{workspace}/instances/{id}/start", wrapper.StartInstance)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/workspaces/{workspace}/instances/{id}/reboot", wrapper.RebootInstance)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/workspaces/{workspace}/instances/{id}/console-output", wrapper.GetInstanceConsoleOutput)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/workspaces/{workspace}/instances/{id}/console", wrapper.GetInstanceConsole)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/workspaces/{workspace}/reset", wrapper.ResetWorkspace)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/events", wrapper.GetEvents)

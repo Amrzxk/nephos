@@ -218,12 +218,16 @@ bin/nephos console one                 # local terminal required; interactive Ba
 bin/nephos instance stop one --wait    # same root and private IP; no capacity held
 bin/nephos instance start one --wait
 bin/nephos instance reboot one --wait  # state stays running; /run is fresh
+bin/nephos instance console-output one # last 64 KiB of the boot console
 bin/nephos instance terminate one --wait
 bin/nephos instance terminate two --wait
 ```
 
-`instance run|list|describe|stop|start|reboot|terminate` resolves exact
-case-sensitive names or IDs; name resolution reads all pages. `--wait` reports
+`instance run|list|describe|stop|start|reboot|terminate|console-output`
+resolves exact case-sensitive names or IDs; name resolution reads all pages
+and prefers a live instance over a terminated one of the same name. A
+terminated instance stays listed for an hour with no subnet, private IP or
+ENI; its name and address can be reused at once. `--wait` reports
 running (stopped for `stop`), failed reason, removal or a timeout; `reboot
 --wait` returns once `observed_generation` catches up, because the state stays
 `running`. Starting needs capacity like a launch, and `stop`, `start` or

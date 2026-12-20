@@ -128,7 +128,7 @@ func writeResource(stdout *os.File, value any, output string) error {
 		_, err := fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\n", item.Id, item.Name, item.VpcId, item.CidrBlock, item.State)
 		return err
 	case client.Instance:
-		_, err := fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\n", item.Id, item.Name, item.SubnetId, item.PrivateIp, item.State)
+		_, err := fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\n", item.Id, item.Name, orDash(item.SubnetId), orDash(item.PrivateIp), item.State)
 		return err
 	case client.InstancesPage:
 		for i := range item.Items {
@@ -345,4 +345,13 @@ func runSubnet(ctx context.Context, api *client.ClientWithResponses, cfg resourc
 		return writeResource(stdout, *response.JSON202, options.output)
 	}
 	return fmt.Errorf("unsupported subnet verb %q", verb)
+}
+
+// orDash renders an absent optional field, such as a terminated instance's
+// released private IP.
+func orDash(value *string) string {
+	if value == nil || *value == "" {
+		return "-"
+	}
+	return *value
 }

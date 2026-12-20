@@ -59,8 +59,9 @@ func TestPodmanCreateContract(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Error(err)
 			}
-			expected := map[string]any{"name": testID, "image": "nephos-ubuntu:dev", "systemd": "always",
-				"userns": map[string]any{"nsmode": "auto", "value": "size=65536"}, "netns": map[string]any{"nsmode": "none"},
+			expected := map[string]any{"name": testID, "image": "nephos-ubuntu:dev", "systemd": "always", "terminal": true,
+				"log_configuration": map[string]any{"driver": "k8s-file", "size": float64(1 << 20)},
+				"userns":            map[string]any{"nsmode": "auto", "value": "size=65536"}, "netns": map[string]any{"nsmode": "none"},
 				"idmappings": map[string]any{"HostUIDMapping": false, "HostGIDMapping": false, "AutoUserNs": true, "AutoUserNsOpts": map[string]any{"Size": float64(65536)}},
 				"cap_add":    []any{"NET_ADMIN"}, "sysctl": map[string]any{"net.ipv4.ping_group_range": "0 65535"},
 				"resource_limits": map[string]any{"memory": map[string]any{"limit": float64(1 << 30), "swap": float64(1 << 30)}, "cpu": map[string]any{"quota": float64(200000), "period": float64(100000)}, "pids": map[string]any{"limit": float64(512)}}}

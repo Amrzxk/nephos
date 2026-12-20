@@ -32,7 +32,7 @@ func TestInstanceCLI(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &instance); err != nil {
 		t.Fatal(err)
 	}
-	if instance.Name != "Server α" || instance.PrivateIp != "10.0.1.4" || instance.State != client.InstanceStatePending {
+	if instance.Name != "Server α" || instance.PrivateIp == nil || *instance.PrivateIp != "10.0.1.4" || instance.State != client.InstanceStatePending {
 		t.Fatalf("instance %+v", instance)
 	}
 	for _, ref := range []string{instance.Id, instance.Name} {
@@ -256,6 +256,89 @@ func TestInstanceCLIPowerWait(t *testing.T) {
 			}
 			if gets != 3 {
 				t.Fatalf("wait returned after %d GETs; it must poll past the transitional state", gets)
+			}
+		})
+	}
+}
+
+// terminatedAPI serves one live and one terminated instance named web, plus
+// a terminated-only name, the way the API lists them for an hour.
+func terminatedAPI(t *testing.T) resourceConfig {
+	t.Helper()
+	const live, gone, old = "i-0000000000000000a", "i-0000000000000000b", "i-0000000000000000c"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/workspaces/default/instances":
+			fmt.Fprintf(w, `{"items":[
+				{"id":%q,"name":"web","state":"running","subnet_id":"subnet-1","private_ip":"10.0.1.5","eni_id":"eni-1"},
+				{"id":%q,"name":"web","state":"terminated"},
+				{"id":%q,"name":"old","state":"terminated"}]}`, live, gone, old)
+		case "/v1/workspaces/default/instances/" + live + "/console-output":
+			fmt.Fprintf(w, `{"instance_id":%q,"output":"Welcome to Ubuntu\r\n","timestamp":"2026-12-20T10:00:00Z"}`, live)
+		case "/v1/workspaces/default/instances/" + old:
+			if r.Method == http.MethodDelete {
+				w.WriteHeader(http.StatusAccepted)
+			}
+			fmt.Fprintf(w, `{"id":%q,"name":"old","state":"terminated","generation":2,"observed_generation":2}`, old)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"code":"InvalidInstanceID.NotFound","message":"instance does not exist"}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return resourceConfig{endpoint: srv.URL, credentialPath: tokenFile(t, testToken()), pollInterval: time.Millisecond}
+}
+
+func TestInstanceCLITerminatedInstances(t *testing.T) {
+	ctx := context.Background()
+	cfg := terminatedAPI(t)
+	// The live instance wins its name; a terminated-only name still resolves.
+	code, out, errOut := runCLIWithAPI(ctx, t, cfg, "instance", "console-output", "web")
+	if code != 0 || out != "Welcome to Ubuntu\r\n" {
+		t.Fatalf("console-output by a shared name: code=%d out=%q err=%q", code, out, errOut)
+	}
+	code, out, errOut = runCLIWithAPI(ctx, t, cfg, "instance", "console-output", "web", "-o", "json")
+	var envelope client.ConsoleOutput
+	if code != 0 || json.Unmarshal([]byte(out), &envelope) != nil || envelope.InstanceId != "i-0000000000000000a" {
+		t.Fatalf("console-output json: code=%d out=%q err=%q", code, out, errOut)
+	}
+	code, out, errOut = runCLIWithAPI(ctx, t, cfg, "instance", "terminate", "old", "--wait", "-o", "json")
+	if code != 0 || !strings.Contains(out, `"terminated"`) {
+		t.Fatalf("terminate --wait of a terminated instance: code=%d out=%q err=%q", code, out, errOut)
+	}
+	code, out, errOut = runCLIWithAPI(ctx, t, cfg, "instance", "list")
+	want := "i-0000000000000000a\tweb\tsubnet-1\t10.0.1.5\trunning\n" +
+		"i-0000000000000000b\tweb\t-\t-\tterminated\n" +
+		"i-0000000000000000c\told\t-\t-\tterminated\n"
+	if code != 0 || out != want {
+		t.Fatalf("human list: code=%d out=%q err=%q", code, out, errOut)
+	}
+}
+
+func TestResolveInstancePrefersLiveNames(t *testing.T) {
+	for _, tc := range []struct {
+		name, items, want, wantErr string
+	}{
+		{"live beats terminated", `[{"id":"i-1","name":"web","state":"terminated"},{"id":"i-2","name":"web","state":"running"}]`, "i-2", ""},
+		{"terminated only", `[{"id":"i-1","name":"web","state":"terminated"}]`, "i-1", ""},
+		{"several terminated", `[{"id":"i-1","name":"web","state":"terminated"},{"id":"i-2","name":"web","state":"terminated"}]`, "", "use an ID"},
+		{"two live", `[{"id":"i-1","name":"web","state":"running"},{"id":"i-2","name":"web","state":"stopped"}]`, "", "ambiguous"},
+		{"absent", `[]`, "", "not found"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprintf(w, `{"items":%s}`, tc.items)
+			}))
+			defer srv.Close()
+			api, _, err := newResourceClient(resourceConfig{endpoint: srv.URL, credentialPath: tokenFile(t, testToken())})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := resolveInstance(context.Background(), api, "web")
+			if got != tc.want || (tc.wantErr == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("got %q err=%v, want %q err~%q", got, err, tc.want, tc.wantErr)
 			}
 		})
 	}

@@ -63,6 +63,20 @@ func (q *Queries) DeleteSubnet(ctx context.Context, arg DeleteSubnetParams) erro
 	return err
 }
 
+const deleteTerminatedInstance = `-- name: DeleteTerminatedInstance :exec
+DELETE FROM terminated_instances WHERE id = ? AND workspace_id = ?
+`
+
+type DeleteTerminatedInstanceParams struct {
+	ID          string
+	WorkspaceID string
+}
+
+func (q *Queries) DeleteTerminatedInstance(ctx context.Context, arg DeleteTerminatedInstanceParams) error {
+	_, err := q.db.ExecContext(ctx, deleteTerminatedInstance, arg.ID, arg.WorkspaceID)
+	return err
+}
+
 const deleteVPC = `-- name: DeleteVPC :exec
 DELETE FROM vpcs WHERE id = ? AND workspace_id = ?
 `
@@ -306,6 +320,31 @@ func (q *Queries) GetSubnetByName(ctx context.Context, arg GetSubnetByNameParams
 	return i, err
 }
 
+const getTerminatedInstance = `-- name: GetTerminatedInstance :one
+SELECT id, workspace_id, name, instance_type, generation, terminated_at FROM terminated_instances
+WHERE id = ? AND workspace_id = ? AND terminated_at >= ?
+`
+
+type GetTerminatedInstanceParams struct {
+	ID           string
+	WorkspaceID  string
+	TerminatedAt int64
+}
+
+func (q *Queries) GetTerminatedInstance(ctx context.Context, arg GetTerminatedInstanceParams) (TerminatedInstance, error) {
+	row := q.db.QueryRowContext(ctx, getTerminatedInstance, arg.ID, arg.WorkspaceID, arg.TerminatedAt)
+	var i TerminatedInstance
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Name,
+		&i.InstanceType,
+		&i.Generation,
+		&i.TerminatedAt,
+	)
+	return i, err
+}
+
 const getVPC = `-- name: GetVPC :one
 SELECT id, workspace_id, short_index, name, cidr_block, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested FROM vpcs WHERE id = ? AND workspace_id = ?
 `
@@ -492,6 +531,32 @@ func (q *Queries) InsertSubnet(ctx context.Context, arg InsertSubnetParams) erro
 	return err
 }
 
+const insertTerminatedInstance = `-- name: InsertTerminatedInstance :exec
+INSERT INTO terminated_instances(id, workspace_id, name, instance_type, generation, terminated_at)
+VALUES (?, ?, ?, ?, ?, ?)
+`
+
+type InsertTerminatedInstanceParams struct {
+	ID           string
+	WorkspaceID  string
+	Name         string
+	InstanceType string
+	Generation   int64
+	TerminatedAt int64
+}
+
+func (q *Queries) InsertTerminatedInstance(ctx context.Context, arg InsertTerminatedInstanceParams) error {
+	_, err := q.db.ExecContext(ctx, insertTerminatedInstance,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.Name,
+		arg.InstanceType,
+		arg.Generation,
+		arg.TerminatedAt,
+	)
+	return err
+}
+
 const insertVPC = `-- name: InsertVPC :exec
 INSERT INTO vpcs (
     id, workspace_id, short_index, name, cidr_block, created_at, updated_at
@@ -538,6 +603,48 @@ func (q *Queries) ListENIAddresses(ctx context.Context, subnetID string) ([]stri
 			return nil, err
 		}
 		items = append(items, private_ip)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listExpiredTerminatedInstances = `-- name: ListExpiredTerminatedInstances :many
+SELECT id, workspace_id, name, instance_type, generation, terminated_at FROM terminated_instances
+WHERE workspace_id = ? AND terminated_at < ?
+ORDER BY id LIMIT ?
+`
+
+type ListExpiredTerminatedInstancesParams struct {
+	WorkspaceID  string
+	TerminatedAt int64
+	Limit        int64
+}
+
+func (q *Queries) ListExpiredTerminatedInstances(ctx context.Context, arg ListExpiredTerminatedInstancesParams) ([]TerminatedInstance, error) {
+	rows, err := q.db.QueryContext(ctx, listExpiredTerminatedInstances, arg.WorkspaceID, arg.TerminatedAt, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TerminatedInstance
+	for rows.Next() {
+		var i TerminatedInstance
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.Name,
+			&i.InstanceType,
+			&i.Generation,
+			&i.TerminatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -706,6 +813,54 @@ func (q *Queries) ListSubnetsByVPC(ctx context.Context, vpcID string) ([]Subnet,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletionRequested,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTerminatedInstancePage = `-- name: ListTerminatedInstancePage :many
+SELECT id, workspace_id, name, instance_type, generation, terminated_at FROM terminated_instances
+WHERE workspace_id = ? AND id > ? AND terminated_at >= ?
+ORDER BY id LIMIT ?
+`
+
+type ListTerminatedInstancePageParams struct {
+	WorkspaceID  string
+	ID           string
+	TerminatedAt int64
+	Limit        int64
+}
+
+func (q *Queries) ListTerminatedInstancePage(ctx context.Context, arg ListTerminatedInstancePageParams) ([]TerminatedInstance, error) {
+	rows, err := q.db.QueryContext(ctx, listTerminatedInstancePage,
+		arg.WorkspaceID,
+		arg.ID,
+		arg.TerminatedAt,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TerminatedInstance
+	for rows.Next() {
+		var i TerminatedInstance
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.Name,
+			&i.InstanceType,
+			&i.Generation,
+			&i.TerminatedAt,
 		); err != nil {
 			return nil, err
 		}

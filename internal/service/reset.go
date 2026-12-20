@@ -37,6 +37,7 @@ type ResetVerifier interface {
 // ResetDeps is the store view the coordinator needs; *store.Store satisfies it.
 type ResetDeps interface {
 	DesiredSnapshot(ctx context.Context, workspace string) (store.DesiredState, error)
+	PurgeTerminatedInstances(ctx context.Context, workspace string, before time.Time) (int, error)
 }
 
 // Reset empties the default workspace through the ordinary delete paths, so
@@ -106,6 +107,13 @@ func (r *Reset) Run(ctx context.Context) (ResetResult, error) {
 			return ResetResult{}, resetTimeout(state)
 		case <-time.After(r.poll):
 		}
+	}
+	// A reset workspace is empty: terminated records go too, not after an hour.
+	if _, err := r.store.PurgeTerminatedInstances(ctx, defaultWorkspace, time.Unix(1<<62, 0)); err != nil {
+		if ctx.Err() != nil {
+			return ResetResult{}, resetTimeout(store.DesiredState{})
+		}
+		return ResetResult{}, fmt.Errorf("purge terminated instances for reset: %w", err)
 	}
 	result, err := r.verifier.Verify(ctx, defaultWorkspace)
 	if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {

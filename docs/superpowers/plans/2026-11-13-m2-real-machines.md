@@ -91,8 +91,12 @@ Nephos IMDS.
    - It honors `enable_dns_support` and `enable_dns_hostnames`. The VPC gets those two
      attributes, both defaulting to true.
    - Library: `github.com/miekg/dns` (BSD-3). No cgo.
-9. **console-output** returns the instance's journal from boot, read through Podman
-   logs, which hold the PID 1 console. It is capped at 64 KiB, as in EC2.
+9. **console-output** returns the most recent 64 KiB of the instance console, as in EC2.
+   (Corrected on 2026-12-20 after a spike: Podman logs were empty, because systemd
+   points PID 1's stdio at `/dev/null` and a container without a TTY has no
+   `/dev/console`. Instances are now created with a console TTY, so systemd writes
+   its boot messages to `/dev/console` and Podman logs them; each log is capped at
+   1 MiB in the container spec. Instances created before this change have no console output.)
 
 ## Slices (one PR each, each with tests and docs)
 

@@ -53,6 +53,12 @@ var ErrUncertainEffect = errors.New("runtime mutation completion is uncertain")
 // trusted. It is systemic, unlike authoritative absence/ownership rejection.
 var ErrInspectionUnavailable = errors.New("required runtime inspection is unavailable")
 
+// ErrStartUndiagnosed means a start failed without a usable diagnostic. With
+// a console TTY, Podman reports a repeated createRuntime hook failure only as
+// "no logs from conmon"; the first attempt carries the hook's message, so a
+// caller should keep an earlier reason rather than replace it with this one.
+var ErrStartUndiagnosed = errors.New("runtime start failed without a diagnostic")
+
 // Status is the observed runtime state, not desired SQLite state.
 type Status struct {
 	Running bool
@@ -74,6 +80,12 @@ type ExecSession interface {
 	Resize(ctx context.Context, rows, cols uint16) error
 	Wait(ctx context.Context) (int, error)
 	Close() error
+}
+
+// ConsoleReader reads the console output a runtime captured for an instance.
+// It is read-only and separate from Runtime, which reconciliation mutates.
+type ConsoleReader interface {
+	ConsoleOutput(ctx context.Context, ref Reference, limit int) ([]byte, error)
 }
 
 // Runtime is the small container lifecycle boundary used by reconciliation.
