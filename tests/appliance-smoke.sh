@@ -77,7 +77,8 @@ expected_commit="$(git rev-parse HEAD)"
 for controller in memory pids cpu; do
     docker exec nephos grep -qw "$controller" /sys/fs/cgroup/cgroup.subtree_control || fail "$controller controller not delegated"
 done
-docker exec nephos podman image exists nephos-ubuntu:dev || fail "development AMI was not imported"
+ami_id="$(jq -r '.[0].image_id' dist/amis.json)"
+docker exec nephos podman image exists "$ami_id" || fail "built-in AMI $ami_id was not imported"
 docker exec nephos curl --unix-socket /run/podman/podman.sock -fsS http://localhost/_ping >/dev/null || fail "private Podman API is unavailable"
 [ "$(docker exec nephos stat -c '%a:%u:%g' /run/podman/podman.sock)" = '600:0:0' ] || fail "Podman socket is not root-private"
 

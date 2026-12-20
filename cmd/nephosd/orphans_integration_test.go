@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -27,7 +28,8 @@ func TestServeCollectsRowlessRootBeforeReadyReal(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	runtime := podman.New("/run/podman/podman.sock")
-	instance := model.Instance{ID: fmt.Sprintf("i-%017x", time.Now().UnixNano()), WorkspaceID: "default", InstanceType: "t3.micro"}
+	instance := model.Instance{ID: fmt.Sprintf("i-%017x", time.Now().UnixNano()), WorkspaceID: "default", InstanceType: "t3.micro",
+		ImageID: builtinAMI(t).ImageID, ENI: model.ENI{PrivateIP: netip.MustParseAddr("10.0.1.4")}}
 	created, err := runtime.Create(ctx, instance)
 	if err != nil || !created.Created {
 		t.Fatalf("seed exact rowless fixture: %+v %v", created, err)

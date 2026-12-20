@@ -80,7 +80,7 @@ container="$(docker run -d \
 # The entrypoint finishes setup (cgroup delegation, Podman service, AMI
 # import) before it execs the command; wait for the Podman socket and image.
 for _ in $(seq 1 120); do
-    if docker exec "$container" podman image exists nephos-ubuntu:dev >/dev/null 2>&1; then
+    if docker exec "$container" podman image exists localhost/nephos-ami/ubuntu-24.04:latest >/dev/null 2>&1; then
         break
     fi
     if [ "$(docker inspect -f '{{.State.Running}}' "$container")" != true ]; then
@@ -88,7 +88,7 @@ for _ in $(seq 1 120); do
     fi
     sleep 1
 done
-docker exec "$container" podman image exists nephos-ubuntu:dev || fail "fixture appliance never became ready"
+docker exec "$container" podman image exists localhost/nephos-ami/ubuntu-24.04:latest || fail "fixture appliance never became ready"
 
 docker cp "$work/." "$container:/tmp/itest/" >/dev/null
 # Some tests re-exec their binary as nobody (65534), and the pids-limit test

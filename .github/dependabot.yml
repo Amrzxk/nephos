@@ -22,7 +22,7 @@ updates:
   - package-ecosystem: docker
     directories:
       - /images/appliance
-      - /images/dev-ami
+      - /images/amis/ubuntu-24.04
     schedule:
       interval: weekly
     # Base-image versions are deliberate: the dev AMI is Ubuntu 24.04 LTS,

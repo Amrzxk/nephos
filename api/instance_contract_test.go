@@ -21,6 +21,8 @@ func TestInstanceContract(t *testing.T) {
 		{http.MethodPost, collection + "/{id}/start", "startInstance", "Instance", 202},
 		{http.MethodPost, collection + "/{id}/reboot", "rebootInstance", "Instance", 202},
 		{http.MethodGet, collection + "/{id}/console-output", "getInstanceConsoleOutput", "ConsoleOutput", 200},
+		{http.MethodGet, "/v1/workspaces/{workspace}/amis", "listAmis", "AmisPage", 200},
+		{http.MethodGet, "/v1/workspaces/{workspace}/amis/{id}", "getAmi", "Ami", 200},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			op := operation(t, doc, tc.path, tc.method)
@@ -68,7 +70,7 @@ func TestInstanceContract(t *testing.T) {
 					t.Error("missing typed 503 for InsufficientInstanceCapacity")
 				}
 			}
-			if tc.id == "listInstances" {
+			if tc.id == "listInstances" || tc.id == "listAmis" {
 				for _, parameter := range []string{"limit", "page_token"} {
 					if !hasParameter(op, "query", parameter) {
 						t.Errorf("missing %s", parameter)
@@ -101,8 +103,11 @@ func TestInstanceContract(t *testing.T) {
 				}
 			}
 			if tc.name == "RunInstanceRequest" {
-				if len(schema.Properties) != 3 || len(schema.Required) != 2 {
-					t.Error("run request must be name and subnet_id plus an optional instance_type")
+				if len(schema.Properties) != 4 || len(schema.Required) != 2 {
+					t.Error("run request must be name and subnet_id plus optional instance_type and ami")
+				}
+				if ami := schema.Properties["ami"]; ami == nil || slices.Contains(schema.Required, "ami") {
+					t.Error("ami must be an optional run field (Terraform's aws_instance.ami)")
 				}
 				if instanceType := schema.Properties["instance_type"]; instanceType == nil || instanceType.Value == nil ||
 					len(instanceType.Value.AllOf) != 1 || instanceType.Value.AllOf[0].Ref != "#/components/schemas/InstanceType" {

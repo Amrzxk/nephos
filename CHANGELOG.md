@@ -13,6 +13,18 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
 
 ### Added
 
+- **M2 — the built-in AMI (slice 2B-1).** `images/amis/ubuntu-24.04` replaces
+  the M1 development AMI. It adds sshd (key-only, per-instance host keys
+  generated at first boot, no socket activation) and cloud-init configured for
+  the Nephos metadata service, with SP4's container fixes. `make ami` (alias
+  `dev-ami`) writes the archive and `dist/amis.json`; the appliance imports
+  it by image ID, which also fixes a kept volume never loading a rebuilt AMI,
+  and registers it as `ami-` plus 17 hex characters of the ID. `nephos ami
+  list|describe` and `GET /amis` show AMIs; `instance run --ami` (API `ami`,
+  Terraform's name) takes a name or ID and defaults to `ubuntu-24.04`, and
+  unknown AMIs answer `InvalidAMIID.NotFound`. Instances run their AMI by
+  image ID and get an EC2-style hostname (`ip-10-0-1-4`). M1 instances with a
+  root keep it and show no AMI. `tests/ami-smoke.sh` proves all of this.
 - **M2 — two acceptance criteria met.** "Stop/start keeps the root
   filesystem and private IP" and "Memory limits hold" are ticked in the
   roadmap against main CI runs of the lifecycle and instance-type smokes.

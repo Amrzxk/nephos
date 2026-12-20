@@ -78,10 +78,15 @@ ip link delete nx-pf-v0 || fail "could not remove veth preflight link"
 ip netns add nx-preflight || fail "network namespaces are unavailable"
 ip netns delete nx-preflight || fail "could not remove preflight namespace"
 
-if ! podman image exists nephos-ubuntu:dev; then
-    podman load -i /usr/local/share/nephos/ubuntu-24.04.oci.tar || fail "development AMI import failed"
+# The built-in AMI is identified by its image ID (dist/amis.json), never by a
+# tag: a kept volume may hold an older build under the same tag, and a rebuilt
+# AMI must still be imported. nephosd registers it in SQLite at startup.
+ami_id="$(grep -o '"image_id":"[0-9a-f]\{64\}"' /usr/local/share/nephos/amis.json | head -1 | cut -d'"' -f4)"
+[ -n "$ami_id" ] || fail "built-in AMI manifest is missing its image ID"
+if ! podman image exists "$ami_id"; then
+    podman load -i /usr/local/share/nephos/ubuntu-24.04.oci.tar || fail "built-in AMI import failed"
 fi
-podman image exists nephos-ubuntu:dev || fail "development AMI has the wrong tag"
+podman image exists "$ami_id" || fail "built-in AMI archive does not contain image $ami_id"
 
 # This socket is appliance-private: no TCP listener, host mount, or instance
 # mount. Supervise both children so runtime loss fails the appliance closed.

@@ -28,7 +28,7 @@ func TestWithInstanceHandlePinned(t *testing.T) {
 		return exec.CommandContext(ctx, "podman", args...).CombinedOutput()
 	}
 	out, err := run("run", "-d", "--name", name, "--label", "io.nephos.test=instance-target",
-		"--userns=auto:size=65536", "--network=none", "--cap-add=NET_ADMIN", "--memory=1g", "--pids-limit=512", "nephos-ubuntu:dev", "/bin/sleep", "300")
+		"--userns=auto:size=65536", "--network=none", "--cap-add=NET_ADMIN", "--memory=1g", "--pids-limit=512", "localhost/nephos-ami/ubuntu-24.04:latest", "/bin/sleep", "300")
 	if err != nil {
 		t.Fatalf("create test-owned target: %v %s", err, out)
 	}

@@ -101,6 +101,9 @@ func hookWorld(t *testing.T, forceError bool, admission ...Admission) hookFixtur
 	if err := s.RecordTopology(ctx, vpc, []model.Subnet{subnet}, nil); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.RegisterAMIs(ctx, []model.AMI{builtinAMI(t)}, model.DefaultAMIName, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	instance, err := service.NewInstances(s, nil, nil).Run(ctx, service.RunInstanceInput{Name: "hook", SubnetID: subnet.ID}, "")
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +126,7 @@ func hookWorld(t *testing.T, forceError bool, admission ...Admission) hookFixtur
 		}
 	})
 	runtime := podman.New("/run/podman/podman.sock")
-	if err := runtime.EnsureImage(ctx, "nephos-ubuntu:dev"); err != nil {
+	if err := runtime.EnsureImage(ctx, builtinAMI(t).ImageID); err != nil {
 		t.Fatal(err)
 	}
 	created, err := runtime.Create(ctx, instance)
@@ -201,7 +204,7 @@ func TestHookRejectsForeignPID(t *testing.T) {
 	w := hookWorld(t, false)
 	ctx, instance, plumber := w.ctx, w.instance, w.plumber
 	name := fmt.Sprintf("hook-foreign-%x", time.Now().UnixNano())
-	out, err := exec.CommandContext(ctx, "podman", "run", "-d", "--name", name, "--label", "io.nephos.test=hook-foreign", "--userns=auto:size=65536", "--network=none", "--cap-add=NET_ADMIN", "--memory=1g", "--pids-limit=512", "nephos-ubuntu:dev", "/bin/sleep", "120").CombinedOutput()
+	out, err := exec.CommandContext(ctx, "podman", "run", "-d", "--name", name, "--label", "io.nephos.test=hook-foreign", "--userns=auto:size=65536", "--network=none", "--cap-add=NET_ADMIN", "--memory=1g", "--pids-limit=512", compute.BuiltinAMITag, "/bin/sleep", "120").CombinedOutput()
 	if err != nil {
 		t.Fatalf("start test-owned foreign process: %v %s", err, out)
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -179,7 +180,7 @@ func TestCreateProvenance(t *testing.T) {
 				creates.Add(1)
 				_ = json.NewEncoder(w).Encode(map[string]any{"Id": testRuntimeID})
 			})))
-			result, err := c.Create(context.Background(), model.Instance{ID: testID, WorkspaceID: "default", InstanceType: "t3.micro"})
+			result, err := c.Create(context.Background(), model.Instance{ID: testID, WorkspaceID: "default", InstanceType: "t3.micro", ImageID: testImageID, ENI: model.ENI{PrivateIP: netip.MustParseAddr("10.0.1.4")}})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,7 +46,7 @@ func realInstance(t *testing.T) (context.Context, *Client, compute.Reference) {
 	c := New(socket)
 	var ready error
 	for attempt := 0; attempt < 50; attempt++ {
-		ready = c.EnsureImage(ctx, image)
+		ready = c.EnsureImage(ctx, builtinAMI(t).ImageID)
 		if ready == nil {
 			break
 		}
@@ -58,10 +59,11 @@ func realInstance(t *testing.T) (context.Context, *Client, compute.Reference) {
 	if ready != nil {
 		t.Fatalf("test-owned Podman service not ready: %v", ready)
 	}
-	if err := c.EnsureImage(ctx, image); err != nil {
+	if err := c.EnsureImage(ctx, builtinAMI(t).ImageID); err != nil {
 		t.Fatal(err)
 	}
-	instance := model.Instance{ID: fmt.Sprintf("i-%017x", time.Now().UnixNano()), WorkspaceID: "default", InstanceType: "t3.micro"}
+	instance := model.Instance{ID: fmt.Sprintf("i-%017x", time.Now().UnixNano()), WorkspaceID: "default", InstanceType: "t3.micro",
+		ImageID: builtinAMI(t).ImageID, ENI: model.ENI{PrivateIP: netip.MustParseAddr("10.0.1.4")}}
 	created, err := c.Create(ctx, instance)
 	if err != nil {
 		t.Fatal(err)

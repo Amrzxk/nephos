@@ -15,6 +15,21 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for AmiState.
+const (
+	AmiStateAvailable AmiState = "available"
+)
+
+// Valid indicates whether the value is a known member of the AmiState enum.
+func (e AmiState) Valid() bool {
+	switch e {
+	case AmiStateAvailable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateSubnetRequestAvailabilityZone.
 const (
 	CreateSubnetRequestAvailabilityZoneLocal1a CreateSubnetRequestAvailabilityZone = "local-1a"
@@ -183,6 +198,27 @@ func (e VpcState) Valid() bool {
 	}
 }
 
+// Ami defines model for Ami.
+type Ami struct {
+	CreatedAt   time.Time `json:"created_at"`
+	Description string    `json:"description"`
+	Id          string    `json:"id"`
+
+	// ImageDigest The OCI config digest the AMI launches (sha256:...); instances run it by digest, never by tag
+	ImageDigest string   `json:"image_digest"`
+	Name        string   `json:"name"`
+	State       AmiState `json:"state"`
+}
+
+// AmiState defines model for Ami.State.
+type AmiState string
+
+// AmisPage defines model for AmisPage.
+type AmisPage struct {
+	Items         []Ami   `json:"items"`
+	NextPageToken *string `json:"next_page_token,omitempty"`
+}
+
 // ConsoleOutput defines model for ConsoleOutput.
 type ConsoleOutput struct {
 	InstanceId string `json:"instance_id"`
@@ -232,6 +268,9 @@ type HealthResponseStatus string
 
 // Instance A terminated instance stays visible for one hour, as in AWS. Its container, ENI and private IP are released at termination, so subnet_id, private_ip and eni_id are absent once it is terminated.
 type Instance struct {
+	// Ami The AMI the instance launched from; absent for instances created before AMIs existed (M1)
+	Ami *string `json:"ami,omitempty"`
+
 	// EniId Absent once terminated
 	EniId      *string `json:"eni_id,omitempty"`
 	Generation int64   `json:"generation"`
@@ -296,6 +335,9 @@ type ResetResult struct {
 
 // RunInstanceRequest defines model for RunInstanceRequest.
 type RunInstanceRequest struct {
+	// Ami An ami- ID, or an AMI name that selects its newest build; ubuntu-24.04 when omitted.
+	Ami *string `json:"ami,omitempty"`
+
 	// InstanceType Instance type; t3.micro when omitted.
 	InstanceType *InstanceType `json:"instance_type,omitempty"`
 	Name         string        `json:"name"`
@@ -393,6 +435,12 @@ type Unauthorized = Error
 // GetEventsParams defines parameters for GetEvents.
 type GetEventsParams struct {
 	LastEventID *LastEventID `json:"Last-Event-ID,omitempty"`
+}
+
+// ListAmisParams defines parameters for ListAmis.
+type ListAmisParams struct {
+	Limit     *Limit     `form:"limit,omitempty" json:"limit,omitempty"`
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListInstancesParams defines parameters for ListInstances.
@@ -529,6 +577,14 @@ type ClientInterface interface {
 	// GetVersion performs a GET /v1/version (the `GetVersion` operationId) request.
 	GetVersion(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListAmis performs a GET /v1/workspaces/{workspace}/amis (the `ListAmis` operationId) request.
+	//
+	// The launchable AMIs. The appliance registers the AMIs it ships at startup and keeps earlier builds, so instances keep the AMI they launched from.
+	ListAmis(ctx context.Context, workspace Workspace, params *ListAmisParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAmi performs a GET /v1/workspaces/{workspace}/amis/{id} (the `GetAmi` operationId) request.
+	GetAmi(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListInstances performs a GET /v1/workspaces/{workspace}/instances (the `ListInstances` operationId) request.
 	ListInstances(ctx context.Context, workspace Workspace, params *ListInstancesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -640,6 +696,34 @@ func (c *Client) GetHealth(ctx context.Context, reqEditors ...RequestEditorFn) (
 // GetVersion performs a GET /v1/version (the `GetVersion` operationId) request.
 func (c *Client) GetVersion(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetVersionRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListAmis performs a GET /v1/workspaces/{workspace}/amis (the `ListAmis` operationId) request.
+//
+// The launchable AMIs. The appliance registers the AMIs it ships at startup and keeps earlier builds, so instances keep the AMI they launched from.
+func (c *Client) ListAmis(ctx context.Context, workspace Workspace, params *ListAmisParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListAmisRequest(c.Server, workspace, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetAmi performs a GET /v1/workspaces/{workspace}/amis/{id} (the `GetAmi` operationId) request.
+func (c *Client) GetAmi(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAmiRequest(c.Server, workspace, id)
 	if err != nil {
 		return nil, err
 	}
@@ -1020,6 +1104,120 @@ func NewGetVersionRequest(server string) (*http.Request, error) {
 	}
 
 	operationPath := "/v1/version"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListAmisRequest constructs an http.Request for the ListAmis method
+func NewListAmisRequest(server string, workspace Workspace, params *ListAmisParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "workspace", workspace, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/v1/workspaces/" + pathParam0 + "/amis"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PageToken != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_token", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetAmiRequest constructs an http.Request for the GetAmi method
+func NewGetAmiRequest(server string, workspace Workspace, id ResourceID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "workspace", workspace, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/v1/workspaces/" + pathParam0 + "/amis/" + pathParam1
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -2013,6 +2211,18 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetVersionWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetVersionResponse, error)
 
+	// ListAmisWithResponse performs a GET /v1/workspaces/{workspace}/amis (the `ListAmis` operationId) request.
+	//
+	// The launchable AMIs. The appliance registers the AMIs it ships at startup and keeps earlier builds, so instances keep the AMI they launched from.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListAmisWithResponse(ctx context.Context, workspace Workspace, params *ListAmisParams, reqEditors ...RequestEditorFn) (*ListAmisResponse, error)
+
+	// GetAmiWithResponse performs a GET /v1/workspaces/{workspace}/amis/{id} (the `GetAmi` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetAmiWithResponse(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*GetAmiResponse, error)
+
 	// ListInstancesWithResponse performs a GET /v1/workspaces/{workspace}/instances (the `ListInstances` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -2290,6 +2500,144 @@ func (r GetVersionResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetVersionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListAmisResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AmisPage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListAmisResponse) GetJSON200() *AmisPage {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListAmisResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListAmisResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListAmisResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ListAmisResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r ListAmisResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListAmisResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListAmisResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListAmisResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetAmiResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Ami
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetAmiResponse) GetJSON200() *Ami {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetAmiResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetAmiResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetAmiResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetAmiResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r GetAmiResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAmiResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAmiResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetAmiResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -3606,6 +3954,30 @@ func (c *ClientWithResponses) GetVersionWithResponse(ctx context.Context, reqEdi
 	return ParseGetVersionResponse(rsp)
 }
 
+// ListAmisWithResponse performs a GET /v1/workspaces/{workspace}/amis (the `ListAmis` operationId) request.
+//
+// The launchable AMIs. The appliance registers the AMIs it ships at startup and keeps earlier builds, so instances keep the AMI they launched from.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListAmisWithResponse(ctx context.Context, workspace Workspace, params *ListAmisParams, reqEditors ...RequestEditorFn) (*ListAmisResponse, error) {
+	rsp, err := c.ListAmis(ctx, workspace, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListAmisResponse(rsp)
+}
+
+// GetAmiWithResponse performs a GET /v1/workspaces/{workspace}/amis/{id} (the `GetAmi` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetAmiWithResponse(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*GetAmiResponse, error) {
+	rsp, err := c.GetAmi(ctx, workspace, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAmiResponse(rsp)
+}
+
 // ListInstancesWithResponse performs a GET /v1/workspaces/{workspace}/instances (the `ListInstances` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -3963,6 +4335,114 @@ func ParseGetVersionResponse(rsp *http.Response) (*GetVersionResponse, error) {
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListAmisResponse parses an HTTP response from a ListAmisWithResponse call
+func ParseListAmisResponse(rsp *http.Response) (*ListAmisResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListAmisResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AmisPage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAmiResponse parses an HTTP response from a GetAmiWithResponse call
+func ParseGetAmiResponse(rsp *http.Response) (*GetAmiResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAmiResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Ami
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	}
 

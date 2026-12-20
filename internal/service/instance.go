@@ -14,8 +14,9 @@ import (
 )
 
 // RunInstanceInput is one run request. An empty InstanceType selects
-// model.DefaultInstanceType.
-type RunInstanceInput struct{ Name, SubnetID, InstanceType string }
+// model.DefaultInstanceType; an empty AMI (a name or ami- ID) selects the
+// newest model.DefaultAMIName.
+type RunInstanceInput struct{ Name, SubnetID, InstanceType, AMI string }
 
 // Capacity bounds what the appliance accepts (ARCHITECTURE §12). Zero
 // values disable the matching check, which only unit tests rely on.
@@ -91,6 +92,11 @@ func (s *Instances) Run(ctx context.Context, input RunInstanceInput, key string)
 	if instanceType != model.DefaultInstanceType {
 		hashFields = append(hashFields, instanceType)
 	}
+	// The requested AMI, not the resolved one, so a replay after a rebuild
+	// still matches; prefixed so it can never read as an instance type.
+	if input.AMI != "" {
+		hashFields = append(hashFields, "ami:"+input.AMI)
+	}
 	hash, err := hashPayload(hashFields...)
 	if err != nil {
 		return model.Instance{}, err
@@ -133,6 +139,10 @@ func (s *Instances) Run(ctx context.Context, input RunInstanceInput, key string)
 		if err := s.checkCapacity(ctx, tx, spec); err != nil {
 			return err
 		}
+		ami, err := resolveAMI(ctx, tx, input.AMI)
+		if err != nil {
+			return err
+		}
 		used, err := tx.ENIAddresses(ctx, subnet.ID)
 		if err != nil {
 			return err
@@ -158,7 +168,7 @@ func (s *Instances) Run(ctx context.Context, input RunInstanceInput, key string)
 		eni := model.ENI{ID: eniID, WorkspaceID: defaultWorkspace, InstanceID: id, SubnetID: subnet.ID,
 			ShortIndex: eniIndex, PrivateIP: address, MACAddress: mac.String(), Generation: 1, State: model.StatePending}
 		result = model.Instance{ID: id, WorkspaceID: defaultWorkspace, SubnetID: subnet.ID, Name: name, ShortIndex: index,
-			InstanceType: spec.Name, State: model.InstancePending, Generation: 1, ENI: eni}
+			InstanceType: spec.Name, AMIID: ami.ID, ImageID: ami.ImageID, State: model.InstancePending, Generation: 1, ENI: eni}
 		if err := tx.InsertInstanceWithENI(ctx, result, eni, now); err != nil {
 			return err
 		}

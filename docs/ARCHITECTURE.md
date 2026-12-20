@@ -163,7 +163,7 @@ A React single-page app ([ADR-0009](adr/0009-web-console-react-typescript.md)) e
 
 ### 3.6 AMIs and lab content
 
-- **AMIs:** OCI images built from `images/amis/`, published to GHCR, pulled once, and cached in the appliance.
+- **AMIs:** OCI images built from `images/amis/`, shipped inside the appliance image and imported by image ID, so they work offline; instances run them by image ID, never by tag. Publishing to GHCR and pulling once is M8.
 - **Labs:** built-in labs in `labs/` are embedded into `nephosd` at build time.
 
 ## 4. Runtime layout inside the appliance

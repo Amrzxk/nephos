@@ -144,23 +144,23 @@ web: ## Build the web console
 	@echo "web: not until M6 (ADR-0009)." && exit 1
 
 .PHONY: appliance
-appliance: ## Build the local appliance image (after make dev-ami)
-	@test -f $(DIST_DIR)/ubuntu-24.04.oci.tar || { \
-		echo "appliance: missing development AMI archive; run 'make dev-ami' first"; exit 1; }
+appliance: ## Build the local appliance image (after make ami)
+	@test -f $(DIST_DIR)/ubuntu-24.04.oci.tar && test -f $(DIST_DIR)/amis.json || { \
+		echo "appliance: missing AMI archive or dist/amis.json; run 'make ami' first"; exit 1; }
 	docker build --build-arg BUILD_COMMIT=$(COMMIT) --build-arg BUILD_VERSION=$(VERSION) \
 		--build-arg BUILD_DATE=$(DATE) -t nephos-appliance:dev -f images/appliance/Dockerfile .
 
 # The OCI exporter needs either a docker-container Buildx builder (nephos-oci)
 # or Docker's containerd image store. Docker Desktop sometimes hangs while it
 # creates the BuildKit container, so when nephos-oci cannot start within
-# DEV_AMI_BOOTSTRAP_TIMEOUT seconds, dev-ami falls back to the built-in
+# DEV_AMI_BOOTSTRAP_TIMEOUT seconds, ami falls back to the built-in
 # "default" builder, which uses the same exporter when the containerd image
 # store is enabled. DEV_AMI_BUILDER=default skips the wait.
 DEV_AMI_BUILDER ?= nephos-oci
 DEV_AMI_BOOTSTRAP_TIMEOUT ?= 90
 
-.PHONY: dev-ami
-dev-ami: ## Build the local Ubuntu 24.04 development AMI as an OCI archive
+.PHONY: ami dev-ami
+ami: ## Build the built-in Ubuntu 24.04 AMI as an OCI archive plus dist/amis.json
 	@mkdir -p $(DIST_DIR)
 	@builder='$(DEV_AMI_BUILDER)'; \
 	if [ "$$builder" = nephos-oci ]; then \
@@ -177,10 +177,16 @@ dev-ami: ## Build the local Ubuntu 24.04 development AMI as an OCI archive
 		echo "         enable it (Docker Desktop: Settings > General) or fix the nephos-oci builder"; \
 		exit 1; \
 	fi; \
-	echo "  dev-ami  builder=$$builder"; \
-	docker buildx build --builder "$$builder" \
-		--output type=oci,name=nephos-ubuntu:dev,dest=$(DIST_DIR)/ubuntu-24.04.oci.tar \
-		-f images/dev-ami/Dockerfile images/dev-ami
+	echo "  ami      ubuntu-24.04 builder=$$builder"; \
+	docker buildx build --builder "$$builder" --provenance=false --sbom=false \
+		--output type=oci,name=localhost/nephos-ami/ubuntu-24.04:latest,dest=$(DIST_DIR)/ubuntu-24.04.oci.tar \
+		-f images/amis/ubuntu-24.04/Dockerfile images/amis/ubuntu-24.04
+	@id="$$(images/amis/image-id.sh $(DIST_DIR)/ubuntu-24.04.oci.tar)" && \
+	printf '[{"name":"ubuntu-24.04","description":"Ubuntu 24.04 LTS with systemd, sshd and cloud-init","image_id":"%s"}]\n' "$$id" \
+		> $(DIST_DIR)/amis.json && echo "  ami      ubuntu-24.04 image $$id"
+
+# dev-ami is the M1 name for the same target.
+dev-ami: ami
 
 .PHONY: dev-up
 dev-up: dev-ami appliance build ## Rebuild everything and restart the appliance on the new image (keeps the nephos-data volume)
@@ -209,6 +215,7 @@ E2E_SCRIPTS := \
 	tests/instance-ping-smoke.sh \
 	tests/instance-types-smoke.sh \
 	tests/instance-lifecycle-smoke.sh \
+	tests/ami-smoke.sh \
 	tests/reset-smoke.sh \
 	tests/m1-e2e.sh
 

@@ -26,12 +26,16 @@ const TerminatedInstanceRetention = time.Hour
 // Instance is a consistent desired/observed snapshot, including its primary ENI.
 // RuntimeID is an observed runtime cache identity, not a desired API attribute.
 type Instance struct {
-	ID                 string
-	WorkspaceID        string
-	SubnetID           string
-	ShortIndex         int64
-	Name               string
-	InstanceType       string
+	ID           string
+	WorkspaceID  string
+	SubnetID     string
+	ShortIndex   int64
+	Name         string
+	InstanceType string
+	// AMIID is the AMI the instance launched from; empty for an M1 instance
+	// whose root predates AMIs. ImageID is that AMI's Podman image ID.
+	AMIID              string
+	ImageID            string
 	State              InstanceState
 	StateReason        string
 	Generation         int64

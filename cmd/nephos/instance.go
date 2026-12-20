@@ -12,10 +12,10 @@ import (
 )
 
 type instanceOptions struct {
-	reference, subnet, instanceType, output, pageToken string
-	wait                                               bool
-	timeout                                            time.Duration
-	limit                                              int
+	reference, subnet, instanceType, ami, output, pageToken string
+	wait                                                    bool
+	timeout                                                 time.Duration
+	limit                                                   int
 }
 
 func parseInstanceOptions(verb string, args []string, stderr *os.File) (instanceOptions, error) {
@@ -39,6 +39,7 @@ func parseInstanceOptions(verb string, args []string, stderr *os.File) (instance
 		if verb == "run" {
 			fs.StringVar(&options.subnet, "subnet", "", "subnet name or ID")
 			fs.StringVar(&options.instanceType, "instance-type", "", "t3.nano, t3.micro (default), t3.small or t3.medium")
+			fs.StringVar(&options.ami, "ami", "", "AMI name or ami- ID (default ubuntu-24.04)")
 		}
 		fs.BoolVar(&options.wait, "wait", false, "wait until the instance is running, stopped or removed")
 		fs.DurationVar(&options.timeout, "timeout", 2*time.Minute, "wait timeout")
@@ -112,6 +113,9 @@ func instanceCommand(ctx context.Context, api *client.ClientWithResponses, cfg r
 		if options.instanceType != "" {
 			instanceType := client.InstanceType(options.instanceType)
 			request.InstanceType = &instanceType
+		}
+		if options.ami != "" {
+			request.Ami = &options.ami
 		}
 		var response *client.RunInstanceResponse
 		for attempt := 0; attempt < 3; attempt++ {

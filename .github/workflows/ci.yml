@@ -162,7 +162,7 @@ jobs:
           cache: true
 
       - name: Build local development AMI
-        run: make dev-ami
+        run: make ami
 
       - name: Build local appliance and CLI
         run: |
@@ -197,6 +197,9 @@ jobs:
 
       - name: Check instance stop, start and reboot
         run: bash tests/instance-lifecycle-smoke.sh
+
+      - name: Check the built-in AMI
+        run: bash tests/ami-smoke.sh
 
       - name: Check soft reset, hard reset and purge
         run: bash tests/reset-smoke.sh
