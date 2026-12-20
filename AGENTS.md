@@ -175,12 +175,12 @@ required by the changed area:
   depguard layering), unit/race tests, cross-builds, generated-code freshness,
   `go.mod` tidiness and a pinned `govulncheck`.
 - `make test-integration` — privileged kernel/Podman tests inside a throwaway
-  appliance (after `make dev-ami appliance`). Never run `-tags integration`
+  appliance (after `make ami appliance`). Never run `-tags integration`
   test binaries on the host.
 - `make dev-up` — rebuild images and binaries and restart a Nephos-owned
   appliance on the new image, keeping its volume. Run only when asked.
 - `make e2e` — every real-appliance smoke plus the M1 demo, in the same order
-  as CI (after `make dev-ami appliance`). Each suite starts a throwaway
+  as CI (after `make ami appliance`). Each suite starts a throwaway
   appliance and refuses an existing `nephos` container or volume.
 - `make appliance`, the individual `tests/*.sh` smokes and spike scripts —
   require Docker and, where documented, a privileged container. `make web`

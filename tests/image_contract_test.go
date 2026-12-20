@@ -7,15 +7,27 @@ import (
 	"testing"
 )
 
-func TestDevelopmentAMIPingDoesNotRequireNETRAW(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "images", "dev-ami", "Dockerfile"))
+// TestBuiltinAMIContract pins the SP1/SP4 fixes in the built-in AMI. Each one
+// first produced a plausible but wrong result (docs/spikes/SP4-cloud-init-imds.md).
+func TestBuiltinAMIContract(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "images", "amis", "ubuntu-24.04", "Dockerfile"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := string(data)
-	for _, required := range []string{"libcap2-bin", "setcap -r /usr/bin/ping"} {
+	for _, required := range []string{
+		"libcap2-bin", "setcap -r /usr/bin/ping", // unprivileged ICMP without NET_RAW
+		`APT::Sandbox::User "root"`,                                  // apt under userns=auto
+		"policy: enabled,found=all,maybe=all,notfound=enabled",       // ds-identify would disable cloud-init
+		`metadata_urls: [ "http://169.254.169.254" ]`, "max_wait: 3", // the Nephos IMDS, short wait
+		"preserve_hostname: true", "network: {config: disabled}", // hostname and ENI set outside
+		"drop = {'install_hotplug'}", "! grep -q install_hotplug /etc/cloud/cloud.cfg", // list merge appends
+		"rm -f /etc/ssh/ssh_host_*", "'ExecStartPre='", "ssh-keygen -A", // per-instance host keys
+		"systemctl disable ssh.socket", "PasswordAuthentication no", "PermitRootLogin no",
+		"STOPSIGNAL SIGRTMIN+3",
+	} {
 		if !strings.Contains(text, required) {
-			t.Errorf("development AMI must contain %q for unprivileged ICMP", required)
+			t.Errorf("built-in AMI must contain %q", required)
 		}
 	}
 }
@@ -88,5 +100,23 @@ func TestApplianceFreshRuntimePreservesGraphroot(t *testing.T) {
 	}
 	if !strings.Contains(string(containers), `tmp_dir = "/run/libpod"`) {
 		t.Fatal("libpod temp path must remain pinned to validated rootful default")
+	}
+}
+
+// TestApplianceImportsAMIByImageID pins the fix for a kept volume: an older
+// build under the same tag must not stop a rebuilt AMI from being imported.
+func TestApplianceImportsAMIByImageID(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "images", "appliance", "entrypoint.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, required := range []string{"/usr/local/share/nephos/amis.json", `podman image exists "$ami_id"`} {
+		if !strings.Contains(text, required) {
+			t.Errorf("entrypoint must import the AMI by image ID: missing %q", required)
+		}
+	}
+	if strings.Contains(text, "podman image exists nephos-ubuntu:dev") {
+		t.Error("entrypoint still decides the AMI import by tag")
 	}
 }

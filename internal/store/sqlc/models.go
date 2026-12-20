@@ -8,6 +8,14 @@ import (
 	"database/sql"
 )
 
+type Ami struct {
+	ID          string
+	Name        string
+	Description string
+	ImageID     string
+	CreatedAt   int64
+}
+
 type Eni struct {
 	ID                 string
 	WorkspaceID        string
@@ -65,6 +73,7 @@ type Instance struct {
 	InstanceType       string
 	StopRequested      int64
 	RebootRequested    int64
+	AmiID              sql.NullString
 }
 
 type KernelIndex struct {
@@ -103,6 +112,7 @@ type TerminatedInstance struct {
 	InstanceType string
 	Generation   int64
 	TerminatedAt int64
+	AmiID        sql.NullString
 }
 
 type Vpc struct {

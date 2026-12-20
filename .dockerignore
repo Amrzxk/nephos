@@ -11,3 +11,4 @@ CONTRIBUTING.md
 AGENTS.md
 dist/*
 !dist/ubuntu-24.04.oci.tar
+!dist/amis.json

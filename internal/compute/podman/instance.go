@@ -16,7 +16,6 @@ import (
 	"github.com/Amrzxk/nephos/internal/model"
 )
 
-const image = "nephos-ubuntu:dev"
 const instanceLabel = "io.nephos.instance-id"
 
 // consoleLogBytes caps each instance's console log.
@@ -93,13 +92,14 @@ func rememberRuntime(ctx context.Context, id string) {
 	}
 }
 
-// EnsureImage requires the locally built M1 development AMI.
-func (c *Client) EnsureImage(ctx context.Context, ref string) error {
-	if ref != image {
-		return fmt.Errorf("unsupported M1 image %q", ref)
+// EnsureImage requires an AMI image, named only by its full image ID, to be
+// present in local storage. The appliance imports the built-in AMI at start.
+func (c *Client) EnsureImage(ctx context.Context, imageID string) error {
+	if !model.ValidImageID(imageID) {
+		return fmt.Errorf("an AMI image must be named by its 64-hex image ID, not %q", imageID)
 	}
-	if err := c.request(ctx, http.MethodGet, "/images/"+url.PathEscape(ref)+"/exists", nil, nil); err != nil {
-		return fmt.Errorf("development AMI must be built and imported locally: %w", err)
+	if err := c.request(ctx, http.MethodGet, "/images/"+url.PathEscape(imageID)+"/exists", nil, nil); err != nil {
+		return fmt.Errorf("AMI image %s is not in local storage: %w", imageID, err)
 	}
 	return nil
 }
@@ -108,8 +108,11 @@ func (c *Client) EnsureImage(ctx context.Context, ref string) error {
 func (c *Client) Create(ctx context.Context, instance model.Instance) (compute.CreateResult, error) {
 	identity := compute.Identity{WorkspaceID: instance.WorkspaceID, InstanceID: instance.ID}
 	instanceType, known := model.LookupInstanceType(instance.InstanceType)
-	if !instanceIDPattern.MatchString(instance.ID) || instance.WorkspaceID != "default" || !known {
+	if !instanceIDPattern.MatchString(instance.ID) || instance.WorkspaceID != "default" || !known || !instance.ENI.PrivateIP.Is4() {
 		return compute.CreateResult{}, fmt.Errorf("invalid instance runtime request")
+	}
+	if !model.ValidImageID(instance.ImageID) {
+		return compute.CreateResult{}, fmt.Errorf("instance %s has no AMI image to launch", instance.ID)
 	}
 	if ref, err := c.Lookup(ctx, identity); err == nil {
 		return compute.CreateResult{Reference: ref}, nil
@@ -117,7 +120,10 @@ func (c *Client) Create(ctx context.Context, instance model.Instance) (compute.C
 		return compute.CreateResult{}, err
 	}
 	spec := map[string]any{
-		"name": instance.ID, "image": image, "systemd": "always",
+		// By image ID, never by tag: the AMI the instance records is exactly
+		// what runs. The EC2-style hostname is set here because the instance
+		// cannot change it from inside its UTS namespace (SP4).
+		"name": instance.ID, "image": instance.ImageID, "hostname": model.Hostname(instance.ENI.PrivateIP.String()), "systemd": "always",
 		"userns": map[string]string{"nsmode": "auto", "value": "size=65536"},
 		// The REST spec does not parse ID mappings from an explicitly supplied
 		// UserNS. Match the CLI's ParseIDMapping(auto:size=65536) result too.

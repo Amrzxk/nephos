@@ -21,6 +21,10 @@ func instanceResponse(instance model.Instance) generated.Instance {
 	response := generated.Instance{Id: instance.ID, Name: instance.Name,
 		InstanceType: generated.InstanceType(instance.InstanceType), State: generated.InstanceState(instance.State),
 		StateReason: instance.StateReason, Generation: instance.Generation, ObservedGeneration: instance.ObservedGeneration}
+	if instance.AMIID != "" {
+		ami := instance.AMIID
+		response.Ami = &ami
+	}
 	// A terminated instance has released its subnet placement, ENI and IP.
 	if instance.ENI.ID != "" {
 		subnet, address, eni := instance.SubnetID, instance.ENI.PrivateIP.String(), instance.ENI.ID
@@ -44,6 +48,9 @@ func (s *server) RunInstance(w http.ResponseWriter, r *http.Request, workspace g
 	input := service.RunInstanceInput{Name: body.Name, SubnetID: body.SubnetId}
 	if body.InstanceType != nil {
 		input.InstanceType = string(*body.InstanceType)
+	}
+	if body.Ami != nil {
+		input.AMI = *body.Ami
 	}
 	instance, err := s.instances.Run(r.Context(), input, key)
 	if err != nil {

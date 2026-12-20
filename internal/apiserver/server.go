@@ -30,6 +30,7 @@ type server struct {
 	references      *lifecycle.Registry
 	reset           *service.Reset
 	consoleOutput   ConsoleOutputSource
+	amis            *service.AMIs
 }
 
 type consoleRuntime interface {

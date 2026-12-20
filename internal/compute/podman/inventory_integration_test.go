@@ -18,7 +18,7 @@ func TestRuntimeOrphanInventoryReal(t *testing.T) {
 	name := "foreign-inventory-" + string(ref.ID)[:12]
 	out, err := exec.CommandContext(ctx, "podman", "create", "--name", name,
 		"--label", "io.nephos.managed=false", "--label", "io.nephos.test=inventory",
-		"--network=none", image, "/bin/true").CombinedOutput()
+		"--network=none", compute.BuiltinAMITag, "/bin/true").CombinedOutput()
 	if err != nil {
 		t.Fatalf("create marked negative: %v %s", err, out)
 	}

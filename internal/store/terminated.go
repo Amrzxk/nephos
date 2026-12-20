@@ -10,7 +10,7 @@ import (
 )
 
 func terminatedFromRow(row sqlc.TerminatedInstance) model.Instance {
-	return model.Instance{ID: row.ID, WorkspaceID: row.WorkspaceID, Name: row.Name, InstanceType: row.InstanceType,
+	return model.Instance{ID: row.ID, WorkspaceID: row.WorkspaceID, Name: row.Name, InstanceType: row.InstanceType, AMIID: row.AmiID.String,
 		State: model.InstanceTerminated, Generation: row.Generation, ObservedGeneration: row.Generation}
 }
 

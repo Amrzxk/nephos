@@ -22,7 +22,7 @@ func (c *InstanceController) lookupOrCreate(ctx context.Context, instance model.
 	}
 	// Before first observed running, an authoritative absence permits retry.
 	// A nonempty legacy cache still reaches discovery first, never ID mutation.
-	if err := c.runtime.EnsureImage(ctx, "nephos-ubuntu:dev"); err != nil {
+	if err := c.runtime.EnsureImage(ctx, instance.ImageID); err != nil {
 		return compute.CreateResult{}, err
 	}
 	return c.runtime.Create(ctx, instance)

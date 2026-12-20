@@ -40,6 +40,7 @@ COPY images/appliance/entrypoint.sh /usr/local/bin/nephos-entrypoint
 COPY --from=build /out/nephosd /usr/local/bin/nephosd
 COPY --from=build /out/nephos-hook /usr/local/bin/nephos-hook
 COPY dist/ubuntu-24.04.oci.tar /usr/local/share/nephos/ubuntu-24.04.oci.tar
+COPY dist/amis.json /usr/local/share/nephos/amis.json
 RUN chmod 0755 /usr/local/bin/nephos-entrypoint /usr/local/bin/nephosd /usr/local/bin/nephos-hook
 
 VOLUME /var/lib/nephos

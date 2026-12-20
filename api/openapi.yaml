@@ -471,6 +471,58 @@ paths:
           $ref: '#/components/responses/Conflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /v1/workspaces/{workspace}/amis:
+    parameters:
+      - $ref: '#/components/parameters/Workspace'
+    get:
+      operationId: listAmis
+      description: >-
+        The launchable AMIs. The appliance registers the AMIs it ships at
+        startup and keeps earlier builds, so instances keep the AMI they
+        launched from.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: AMIs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AmisPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/workspaces/{workspace}/amis/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Workspace'
+      - $ref: '#/components/parameters/ResourceID'
+    get:
+      operationId: getAmi
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: AMI
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ami'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /v1/workspaces/{workspace}/reset:
     parameters:
       - $ref: '#/components/parameters/Workspace'
@@ -695,6 +747,11 @@ components:
           description: Instance type; t3.micro when omitted.
           allOf:
             - $ref: '#/components/schemas/InstanceType'
+        ami:
+          type: string
+          description: >-
+            An ami- ID, or an AMI name that selects its newest build;
+            ubuntu-24.04 when omitted.
     InstanceType:
       type: string
       description: >-
@@ -713,6 +770,9 @@ components:
         id: {type: string}
         name: {type: string}
         subnet_id: {type: string, description: Absent once terminated}
+        ami:
+          type: string
+          description: The AMI the instance launched from; absent for instances created before AMIs existed (M1)
         private_ip: {type: string, description: Absent once terminated}
         eni_id: {type: string, description: Absent once terminated}
         instance_type:
@@ -723,6 +783,31 @@ components:
         state_reason: {type: string}
         generation: {type: integer, format: int64}
         observed_generation: {type: integer, format: int64}
+    Ami:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, state, image_digest, created_at]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        description: {type: string}
+        state:
+          type: string
+          enum: [available]
+        image_digest:
+          type: string
+          description: The OCI config digest the AMI launches (sha256:...); instances run it by digest, never by tag
+        created_at: {type: string, format: date-time}
+    AmisPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Ami'
+        next_page_token: {type: string}
     ConsoleOutput:
       type: object
       additionalProperties: false

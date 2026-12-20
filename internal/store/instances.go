@@ -25,7 +25,8 @@ func (tx *Tx) InsertInstanceWithENI(ctx context.Context, instance model.Instance
 	}
 	if err := tx.q.InsertInstance(ctx, sqlc.InsertInstanceParams{
 		ID: instance.ID, WorkspaceID: instance.WorkspaceID, SubnetID: instance.SubnetID,
-		ShortIndex: instance.ShortIndex, Name: instance.Name, InstanceType: instance.InstanceType, CreatedAt: now.Unix(), UpdatedAt: now.Unix(),
+		ShortIndex: instance.ShortIndex, Name: instance.Name, InstanceType: instance.InstanceType,
+		AmiID: sql.NullString{String: instance.AMIID, Valid: instance.AMIID != ""}, CreatedAt: now.Unix(), UpdatedAt: now.Unix(),
 	}); err != nil {
 		return fmt.Errorf("insert instance %s: %w", instance.ID, err)
 	}
@@ -169,7 +170,14 @@ func (tx *Tx) instanceFromRow(ctx context.Context, row sqlc.Instance) (model.Ins
 	if _, err := validENIMAC(eni.MacAddress); err != nil {
 		return model.Instance{}, err
 	}
+	var ami model.AMI
+	if row.AmiID.Valid {
+		if ami, err = tx.GetAMI(ctx, row.AmiID.String); err != nil {
+			return model.Instance{}, fmt.Errorf("AMI of instance %s: %w", row.ID, err)
+		}
+	}
 	return model.Instance{
+		AMIID: ami.ID, ImageID: ami.ImageID,
 		ID: row.ID, WorkspaceID: row.WorkspaceID, SubnetID: row.SubnetID, ShortIndex: row.ShortIndex,
 		Name: row.Name, InstanceType: row.InstanceType, State: model.InstanceState(row.State), StateReason: row.StateReason,
 		Generation: row.Generation, ObservedGeneration: row.ObservedGeneration,

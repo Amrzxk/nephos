@@ -76,7 +76,7 @@ func eniTestContainer(t *testing.T, subnet model.Subnet, privateIP string) eniTe
 	name := fmt.Sprintf("i-%017x", index)
 	out := eniMustCommand(t, "podman", "run", "-d", "--name", name, "--label", "io.nephos.test=eni-integration",
 		"--systemd=always", "--userns=auto:size=65536", "--network=none", "--cap-add=NET_ADMIN", "--sysctl", "net.ipv4.ping_group_range=0 65535", "--memory=1g", "--cpus=2", "--pids-limit=512",
-		"nephos-ubuntu:dev", "/bin/sleep", "300")
+		"localhost/nephos-ami/ubuntu-24.04:latest", "/bin/sleep", "300")
 	runtimeID := strings.TrimSpace(string(out))
 	t.Cleanup(func() {
 		if out, err := eniCommand(t, "podman", "rm", "-f", "--time=0", runtimeID); err != nil {

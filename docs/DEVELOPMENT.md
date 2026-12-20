@@ -99,9 +99,9 @@ make test-update  # regenerate golden files
 make lint         # golangci-lint
 make fmt-check    # fail if anything is unformatted
 make cross        # all six release targets, CGO_ENABLED=0
-make dev-ami      # local Ubuntu 24.04 development AMI OCI archive
-make appliance    # local appliance image, after make dev-ami
-make dev-up       # dev-ami + appliance + build, then (re)start the appliance on the new image
+make ami          # the built-in Ubuntu 24.04 AMI: OCI archive plus dist/amis.json (dev-ami is an alias)
+make appliance    # local appliance image, after make ami
+make dev-up       # ami + appliance + build, then (re)start the appliance on the new image
 make test-integration  # privileged kernel/Podman tests in a throwaway appliance (after make appliance)
 make generate     # generated API server, Go client and sqlc store code
 make generate-check    # fail if generated code is stale
@@ -155,7 +155,7 @@ docker info --format 'Memory bytes={{.MemTotal}} Cgroups={{.CgroupVersion}} CPUs
 Build the two images locally, then start the appliance:
 
 ```bash
-make dev-ami         # dist/ubuntu-24.04.oci.tar; creates/reuses the nephos-oci Buildx builder
+make ami             # dist/ubuntu-24.04.oci.tar and dist/amis.json; creates/reuses the nephos-oci Buildx builder
 make appliance       # nephos-appliance:dev, containing the AMI archive
 make build           # bin/nephos and appliance binaries
 bin/nephos up        # 4 GiB, 2 CPUs, 4096 PIDs by default
@@ -166,18 +166,21 @@ bin/nephos down      # stop only; preserve the data volume and token
 bin/nephos up        # reuses the same container, volume, and token
 ```
 
-`make dev-ami` uses a dedicated `docker-container` Buildx builder, not the
+`make ami` uses a dedicated `docker-container` Buildx builder, not the
 user's default builder. Docker Desktop sometimes hangs while it creates that
 builder's BuildKit container. If the builder does not start within 90
 seconds (`DEV_AMI_BOOTSTRAP_TIMEOUT`), the target falls back to the built-in
 `default` builder. That builder writes the same OCI archive, but only when
 Docker's containerd image store is enabled (the Docker Desktop default since
-4.34). Run `make dev-ami DEV_AMI_BUILDER=default` to skip the wait.
+4.34). Run `make ami DEV_AMI_BUILDER=default` to skip the wait.
 `make appliance` deliberately refuses to build if
 the AMI archive is absent; rebuild both after changing the AMI definition.
-The CLI does not download or build either image. Publishing the AMI belongs
-to M2. M1 provides VPC, subnet and instance commands. The sole workspace is
-implicit and named `default`.
+The CLI does not download or build either image; publishing them belongs to
+M8. The appliance imports the AMI whenever its image ID (from
+`dist/amis.json`) is missing, so `make dev-up` also loads a rebuilt AMI onto a
+kept volume, and `nephosd` registers it as `ami-` plus the first 17 hex
+characters of that ID. Earlier builds stay listed, and instances keep the AMI
+they launched from. The sole workspace is implicit and named `default`.
 
 Create a VPC explicitly, then create a subnet inside it. Names are
 case-sensitive and may contain spaces or UTF-8 characters:
@@ -203,6 +206,10 @@ object; the successful exit code confirms that the later GET returned 404.
 Run two instances in different subnets, then send real packets through their
 VPC. Instances default to `t3.micro` (2 vCPU, 1 GiB, 512 tasks); pass
 `--instance-type t3.nano|t3.micro|t3.small|t3.medium` to choose another.
+They launch from the newest `ubuntu-24.04` AMI unless `--ami` names another
+AMI or an `ami-` ID, and are named for their address (`ip-10-0-1-4`). The
+AMI runs sshd (key-only; key pairs arrive in slice 2B-2) and cloud-init,
+which finds user data once the metadata service lands in slice 2B-3.
 The memory limits of all instances may total 4× the appliance memory
 (16 GiB with the default `--memory 4g`); beyond that, `instance run` fails
 with `InsufficientInstanceCapacity`:
@@ -210,6 +217,7 @@ with `InsufficientInstanceCapacity`:
 ```bash
 bin/nephos subnet create 'App β' --vpc 'Lab East' \
   --cidr-block 10.0.2.0/24 --availability-zone local-1b --wait
+bin/nephos ami list                    # the built-in ubuntu-24.04 AMI and its image digest
 bin/nephos instance run one --subnet 'App α' --wait -o json
 bin/nephos instance run two --subnet 'App β' --instance-type t3.nano --wait -o json
 bin/nephos instance list --limit 50 -o json
@@ -276,7 +284,7 @@ including nested instances and the previous API token. Back up anything you
 need before running it; do not use this procedure on a volume you want to keep:
 
 ```bash
-make dev-ami
+make ami
 make appliance
 bin/nephos reset --hard   # asks for confirmation; --yes in scripts
 ```

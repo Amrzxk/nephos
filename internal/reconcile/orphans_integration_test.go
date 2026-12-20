@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"strings"
 	"testing"
@@ -27,7 +28,8 @@ func TestRuntimeOrphanCollectionReal(t *testing.T) {
 	instances := make([]model.Instance, 3)
 	refs := make([]compute.Reference, 3)
 	for i := range instances {
-		instances[i] = model.Instance{ID: fmt.Sprintf("i-%017x", base+int64(i)), WorkspaceID: "default", InstanceType: "t3.micro"}
+		instances[i] = model.Instance{ID: fmt.Sprintf("i-%017x", base+int64(i)), WorkspaceID: "default", InstanceType: "t3.micro",
+			ImageID: builtinAMI(t).ImageID, ENI: model.ENI{PrivateIP: netip.MustParseAddr("10.0.1.4")}}
 		created, err := runtime.Create(ctx, instances[i])
 		if err != nil || !created.Created {
 			t.Fatalf("create exact fixture: %+v %v", created, err)

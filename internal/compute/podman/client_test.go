@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -21,6 +22,7 @@ import (
 const testID = "i-00000000000000001"
 
 var testRuntimeID = compute.RuntimeID(strings.Repeat("a", 64))
+var testImageID = strings.Repeat("b", 64)
 var testReference = compute.Reference{Identity: compute.Identity{WorkspaceID: "default", InstanceID: testID}, ID: testRuntimeID}
 
 func unixServer(t *testing.T, handler http.Handler) string {
@@ -59,7 +61,7 @@ func TestPodmanCreateContract(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Error(err)
 			}
-			expected := map[string]any{"name": testID, "image": "nephos-ubuntu:dev", "systemd": "always", "terminal": true,
+			expected := map[string]any{"name": testID, "image": testImageID, "hostname": "ip-10-0-1-4", "systemd": "always", "terminal": true,
 				"log_configuration": map[string]any{"driver": "k8s-file", "size": float64(1 << 20)},
 				"userns":            map[string]any{"nsmode": "auto", "value": "size=65536"}, "netns": map[string]any{"nsmode": "none"},
 				"idmappings": map[string]any{"HostUIDMapping": false, "HostGIDMapping": false, "AutoUserNs": true, "AutoUserNsOpts": map[string]any{"Size": float64(65536)}},
@@ -100,7 +102,7 @@ func TestPodmanCreateContract(t *testing.T) {
 	c := New(socket)
 	ctx := context.Background()
 	for attempt := range 2 {
-		id, err := c.Create(ctx, model.Instance{ID: testID, WorkspaceID: "default", InstanceType: "t3.micro"})
+		id, err := c.Create(ctx, model.Instance{ID: testID, WorkspaceID: "default", InstanceType: "t3.micro", ImageID: testImageID, ENI: model.ENI{PrivateIP: netip.MustParseAddr("10.0.1.4")}})
 		if err != nil || id.Reference != testReference || id.Created != (attempt == 0) {
 			t.Fatalf("create %+v %v", id, err)
 		}
@@ -128,7 +130,7 @@ func TestPodmanForeignContainer(t *testing.T) {
 			var err error
 			switch operation {
 			case "create":
-				_, err = c.Create(ctx, model.Instance{ID: testID, WorkspaceID: "default", InstanceType: "t3.micro"})
+				_, err = c.Create(ctx, model.Instance{ID: testID, WorkspaceID: "default", InstanceType: "t3.micro", ImageID: testImageID, ENI: model.ENI{PrivateIP: netip.MustParseAddr("10.0.1.4")}})
 			case "start":
 				err = c.Start(ctx, testReference)
 			case "delete":
@@ -146,7 +148,7 @@ func TestPodmanUnixOnly(t *testing.T) {
 	for _, path := range []string{"", "http://127.0.0.1:80", "tcp://localhost:80", "relative.sock"} {
 		c := New(path)
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		err := c.EnsureImage(ctx, "nephos-ubuntu:dev")
+		err := c.EnsureImage(ctx, testImageID)
 		cancel()
 		if err == nil || !strings.Contains(err.Error(), "absolute Unix") {
 			t.Fatalf("path %q: %v", path, err)
@@ -156,12 +158,15 @@ func TestPodmanUnixOnly(t *testing.T) {
 func TestPodmanErrorsAndCancellation(t *testing.T) {
 	socket := unixServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "image missing: build the AMI", 404) }))
 	c := New(socket)
-	if err := c.EnsureImage(context.Background(), "nephos-ubuntu:dev"); err == nil || !strings.Contains(err.Error(), "image missing") || !strings.Contains(err.Error(), "404") {
+	if err := c.EnsureImage(context.Background(), testImageID); err == nil || !strings.Contains(err.Error(), "image missing") || !strings.Contains(err.Error(), "404") {
 		t.Fatalf("context lost: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := c.EnsureImage(ctx, "nephos-ubuntu:dev"); !errors.Is(err, context.Canceled) {
+	if err := c.EnsureImage(context.Background(), "nephos-ubuntu:dev"); err == nil || !strings.Contains(err.Error(), "64-hex image ID") {
+		t.Fatalf("a tag was accepted as an AMI image: %v", err)
+	}
+	if err := c.EnsureImage(ctx, testImageID); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation: %v", err)
 	}
 }

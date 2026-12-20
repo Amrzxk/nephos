@@ -14,6 +14,21 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for AmiState.
+const (
+	AmiStateAvailable AmiState = "available"
+)
+
+// Valid indicates whether the value is a known member of the AmiState enum.
+func (e AmiState) Valid() bool {
+	switch e {
+	case AmiStateAvailable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateSubnetRequestAvailabilityZone.
 const (
 	CreateSubnetRequestAvailabilityZoneLocal1a CreateSubnetRequestAvailabilityZone = "local-1a"
@@ -182,6 +197,27 @@ func (e VpcState) Valid() bool {
 	}
 }
 
+// Ami defines model for Ami.
+type Ami struct {
+	CreatedAt   time.Time `json:"created_at"`
+	Description string    `json:"description"`
+	Id          string    `json:"id"`
+
+	// ImageDigest The OCI config digest the AMI launches (sha256:...); instances run it by digest, never by tag
+	ImageDigest string   `json:"image_digest"`
+	Name        string   `json:"name"`
+	State       AmiState `json:"state"`
+}
+
+// AmiState defines model for Ami.State.
+type AmiState string
+
+// AmisPage defines model for AmisPage.
+type AmisPage struct {
+	Items         []Ami   `json:"items"`
+	NextPageToken *string `json:"next_page_token,omitempty"`
+}
+
 // ConsoleOutput defines model for ConsoleOutput.
 type ConsoleOutput struct {
 	InstanceId string `json:"instance_id"`
@@ -231,6 +267,9 @@ type HealthResponseStatus string
 
 // Instance A terminated instance stays visible for one hour, as in AWS. Its container, ENI and private IP are released at termination, so subnet_id, private_ip and eni_id are absent once it is terminated.
 type Instance struct {
+	// Ami The AMI the instance launched from; absent for instances created before AMIs existed (M1)
+	Ami *string `json:"ami,omitempty"`
+
 	// EniId Absent once terminated
 	EniId      *string `json:"eni_id,omitempty"`
 	Generation int64   `json:"generation"`
@@ -295,6 +334,9 @@ type ResetResult struct {
 
 // RunInstanceRequest defines model for RunInstanceRequest.
 type RunInstanceRequest struct {
+	// Ami An ami- ID, or an AMI name that selects its newest build; ubuntu-24.04 when omitted.
+	Ami *string `json:"ami,omitempty"`
+
 	// InstanceType Instance type; t3.micro when omitted.
 	InstanceType *InstanceType `json:"instance_type,omitempty"`
 	Name         string        `json:"name"`
@@ -394,6 +436,12 @@ type GetEventsParams struct {
 	LastEventID *LastEventID `json:"Last-Event-ID,omitempty"`
 }
 
+// ListAmisParams defines parameters for ListAmis.
+type ListAmisParams struct {
+	Limit     *Limit     `form:"limit,omitempty" json:"limit,omitempty"`
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
 // ListInstancesParams defines parameters for ListInstances.
 type ListInstancesParams struct {
 	Limit     *Limit     `form:"limit,omitempty" json:"limit,omitempty"`
@@ -456,6 +504,12 @@ type ServerInterface interface {
 
 	// (GET /v1/version)
 	GetVersion(w http.ResponseWriter, r *http.Request)
+
+	// (GET /v1/workspaces/{workspace}/amis)
+	ListAmis(w http.ResponseWriter, r *http.Request, workspace Workspace, params ListAmisParams)
+
+	// (GET /v1/workspaces/{workspace}/amis/{id})
+	GetAmi(w http.ResponseWriter, r *http.Request, workspace Workspace, id ResourceID)
 
 	// (GET /v1/workspaces/{workspace}/instances)
 	ListInstances(w http.ResponseWriter, r *http.Request, workspace Workspace, params ListInstancesParams)
@@ -581,6 +635,96 @@ func (siw *ServerInterfaceWrapper) GetVersion(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetVersion(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAmis operation middleware
+func (siw *ServerInterfaceWrapper) ListAmis(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace" -------------
+	var workspace Workspace
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace", r.PathValue("workspace"), &workspace, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAmisParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAmis(w, r, workspace, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAmi operation middleware
+func (siw *ServerInterfaceWrapper) GetAmi(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace" -------------
+	var workspace Workspace
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace", r.PathValue("workspace"), &workspace, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAmi(w, r, workspace, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1471,6 +1615,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/workspaces/{workspace}/instances/{id}/reboot", wrapper.RebootInstance)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/workspaces/{workspace}/instances/{id}/console-output", wrapper.GetInstanceConsoleOutput)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/workspaces/{workspace}/instances/{id}/console", wrapper.GetInstanceConsole)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/workspaces/{workspace}/amis", wrapper.ListAmis)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/workspaces/{workspace}/amis/{id}", wrapper.GetAmi)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/workspaces/{workspace}/reset", wrapper.ResetWorkspace)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/events", wrapper.GetEvents)
 

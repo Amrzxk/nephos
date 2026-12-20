@@ -130,6 +130,20 @@ func writeResource(stdout *os.File, value any, output string) error {
 	case client.Instance:
 		_, err := fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\n", item.Id, item.Name, orDash(item.SubnetId), orDash(item.PrivateIp), item.State)
 		return err
+	case client.Ami:
+		_, err := fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", item.Id, item.Name, item.State, item.Description)
+		return err
+	case client.AmisPage:
+		for i := range item.Items {
+			if err := writeResource(stdout, item.Items[i], "human"); err != nil {
+				return err
+			}
+		}
+		if item.NextPageToken != nil {
+			_, err := fmt.Fprintf(stdout, "Next page: %s\n", *item.NextPageToken)
+			return err
+		}
+		return nil
 	case client.InstancesPage:
 		for i := range item.Items {
 			if err := writeResource(stdout, item.Items[i], "human"); err != nil {

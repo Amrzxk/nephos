@@ -81,7 +81,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("listening for the API: %w", err)
 	}
 	defer ln.Close()
-	if err := serve(ctx, ln, "/var/lib/nephos/secrets/api-token", "/var/lib/nephos/state/nephos.db", hook.SocketPath, info, topology.New(), podman.New("/run/podman/podman.sock"), daemonOptions{capacity: capacity}); err != nil {
+	if err := serve(ctx, ln, "/var/lib/nephos/secrets/api-token", "/var/lib/nephos/state/nephos.db", hook.SocketPath, info, topology.New(), podman.New("/run/podman/podman.sock"), daemonOptions{capacity: capacity, amiManifest: compute.AMIManifestPath}); err != nil {
 		return err
 	}
 	logger.Info("nephosd shutting down")
@@ -99,16 +99,21 @@ type daemonOptions struct {
 	shutdownBudget time.Duration
 	// capacity limits instance launches; the zero value imposes no limit.
 	capacity service.Capacity
+	// amiManifest, when set, lists the AMIs to register before any
+	// reconcile; an AMI missing from runtime storage refuses startup.
+	amiManifest string
 }
 
 func serve(ctx context.Context, ln net.Listener, tokenPath, dbPath, hookPath string, build version.Info, network networkEngine, runtime compute.Runtime, options ...daemonOptions) (result error) {
 	budget := daemonShutdownBudget
 	var capacity service.Capacity
+	amiManifest := ""
 	if len(options) > 0 {
 		if options[0].shutdownBudget > 0 {
 			budget = options[0].shutdownBudget
 		}
 		capacity = options[0].capacity
+		amiManifest = options[0].amiManifest
 	}
 	token, err := credentials.LoadOrCreate(tokenPath)
 	if err != nil {
@@ -126,6 +131,11 @@ func serve(ctx context.Context, ln net.Listener, tokenPath, dbPath, hookPath str
 			slog.Error("store retained until process exit because owners did not fully join")
 		}
 	}()
+	if amiManifest != "" {
+		if err := registerAMIs(ctx, s, runtime, amiManifest); err != nil {
+			return err
+		}
+	}
 	lifetime, stop := context.WithCancel(ctx)
 	defer stop()
 	gate := lifecycle.NewGate()
@@ -154,7 +164,7 @@ func serve(ctx context.Context, ln net.Listener, tokenPath, dbPath, hookPath str
 	reset := service.NewReset(s, resources, instanceService, resetGuard,
 		newResetVerifier(lifetime, gate, s, runtime, network, checker, mutationFailure))
 	var ready atomic.Bool
-	apiOptions := []apiserver.Option{apiserver.WithConsoleLifecycle(consoleAdmission(gate), refs),
+	apiOptions := []apiserver.Option{apiserver.WithConsoleLifecycle(consoleAdmission(gate), refs), apiserver.WithAMIs(service.NewAMIs(s)),
 		apiserver.WithDegraded(func() bool { return controller.Degraded() || instances.Degraded() }), apiserver.WithReset(reset)}
 	if reader, ok := runtime.(compute.ConsoleReader); ok {
 		// Lookup goes through the owned runtime, so an unavailable runtime

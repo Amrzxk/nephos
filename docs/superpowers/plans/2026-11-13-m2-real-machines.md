@@ -57,10 +57,21 @@ Nephos IMDS.
    - `images/amis/ubuntu-24.04` replaces `images/dev-ami`. It adds openssh-server,
      cloud-init with the SP4 fixes (forced ds-identify policy, `datasource_list: [Ec2]`,
      the ExecStartPre host-key unit) and the default user `ubuntu`.
-   - The SQLite `amis` table maps `ami-<17 hex>` to an OCI digest.
-   - `instance run --image-id` defaults to the single built-in AMI.
-   - Podman runs the image **by digest**, never by tag.
-   - The appliance still imports the AMI archive it was built with, so M2 works offline.
+   - The SQLite `amis` table maps `ami-<17 hex>` to an OCI image ID (the config
+     digest); the `ami-` ID is the first 17 hex characters of it, so identical
+     builds keep their ID. A rebuilt image adds a row, and the name
+     `ubuntu-24.04` resolves to the newest.
+   - `instance run --ami` (Terraform's `ami`; the first draft said `--image-id`)
+     takes a name or `ami-` ID and defaults to `ubuntu-24.04`.
+   - Podman runs the image **by image ID**, never by tag.
+   - The appliance still imports the AMI archive it was built with, so M2 works
+     offline. It imports whenever the shipped image ID is missing; before 2B-1 it
+     skipped the import whenever the old tag existed, so a rebuilt AMI was never
+     loaded onto a kept volume.
+   - Containers are created with hostname `ip-a-b-c-d` (SP4: cloud-init cannot set
+     it inside the instance), and cloud-init keeps it (`preserve_hostname`).
+   - M1 instances that already have a root keep it and show no AMI; an M1 instance
+     that never got a root launches from the default AMI.
 6. **Instance types** are a static table, `t3.nano`, `t3.micro`, `t3.small` and `t3.medium`,
    with the AWS vCPU and memory figures and pids scaled to memory. Limits are applied
    through Podman cgroup settings.
@@ -109,6 +120,15 @@ Nephos IMDS.
 
 2A ships as three PRs: 2A-1 (instance types, capacity and quota), 2A-2 (stop,
 start and reboot) and 2A-3 (terminated retention and `console-output`).
+
+2B was reviewed on 2026-12-20 before implementation
+([review](2026-12-20-m2-2b-plan-review.md)): it fixes a private-key storage
+contradiction, a silent cloud-init fallback when IMDS starts late, the IMDS
+hop limit, listener teardown order, the hostname, and four field names. 2B
+ships as three PRs: 2B-1 (the AMI, the `amis` table, `ami` on run and the
+hostname), 2B-2 (key pairs) and 2B-3 (IMDS, user data and cloud-init end to
+end). The maintainer chose `http_tokens` default `optional` and the flag
+`--key-name`.
 
 Order: 2A → 2B → 2C → 2D. 2B carries the most risk, and its parts, such as the AMI
 and cloud-init, were already de-risked by SP4.

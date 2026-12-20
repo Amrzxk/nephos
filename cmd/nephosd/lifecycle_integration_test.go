@@ -41,6 +41,9 @@ func TestConsoleRealShutdownRetainsStoppedRoots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.RegisterAMIs(ctx, []model.AMI{builtinAMI(t)}, model.DefaultAMIName, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	resources := service.NewNetwork(s, nil, nil)
 	vpc, err := resources.CreateVPC(ctx, service.CreateVPCInput{Name: "drain", CIDRBlock: "10.0.0.0/16"}, "")
 	if err != nil {
@@ -233,7 +236,7 @@ func TestConsoleRealShutdownRetainsStoppedRoots(t *testing.T) {
 	}
 	// This proof is collected BEFORE outer Docker stop/removal. Podman must
 	// still answer and retain the exact roots, with every instance stopped.
-	if err := runtimeClient.EnsureImage(ctx, "nephos-ubuntu:dev"); err != nil {
+	if err := runtimeClient.EnsureImage(ctx, builtinAMI(t).ImageID); err != nil {
 		t.Fatalf("runtime stopped before evidence: %v", err)
 	}
 	for i := range refs {
