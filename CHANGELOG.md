@@ -168,6 +168,11 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
 
 ### Changed
 
+- **Build — Go dependency refresh.** `modernc.org/sqlite` 1.64,
+  `golang.org/x/sys` 0.51, `golang.org/x/term` 0.49, `kin-openapi` 0.154,
+  the Moby API 1.57.1 and client 0.6.4, `coder/websocket` 1.8.16, and
+  `oapi-codegen` 2.9.0 with its runtime 1.10.0. The generated API code
+  changes only in style.
 - **M1 — planning clarified.** The first runnable slice uses one implicit
   workspace, explicit VPCs, locally built images, and the core API contract.
   Its roadmap now names reviewable delivery slices and tests for persistence,
