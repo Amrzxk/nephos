@@ -119,7 +119,13 @@ func TestInstanceWait(t *testing.T) {
 			if tc.cancel {
 				cancel()
 			}
-			_, err = waitInstance(ctx, api, "i-1", tc.deleting, 20*time.Millisecond, time.Millisecond)
+			// Only the timeout case may expire; the others answer at once and
+			// get a generous deadline so slow CI runners cannot flake them.
+			timeout := 10 * time.Second
+			if tc.name == "timeout" {
+				timeout = 20 * time.Millisecond
+			}
+			_, err = waitInstance(ctx, api, "i-1", tc.deleting, timeout, time.Millisecond)
 			if tc.want == "" && err != nil {
 				t.Fatal(err)
 			}
