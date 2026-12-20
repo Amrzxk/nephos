@@ -34,7 +34,9 @@ cleanup() {
         fi
     fi
     if [ -n "$blocker_id" ]; then
-        docker rm -f "$blocker_id" >/dev/null || true
+        # -v: the blocker runs the appliance image without a named volume, so
+        # Docker gave it an anonymous one for /var/lib/nephos.
+        docker rm -f -v "$blocker_id" >/dev/null || true
     fi
     exit "$result"
 }
