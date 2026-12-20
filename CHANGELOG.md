@@ -13,6 +13,22 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
 
 ### Added
 
+- **M2 — two acceptance criteria met.** "Stop/start keeps the root
+  filesystem and private IP" and "Memory limits hold" are ticked in the
+  roadmap against main CI runs of the lifecycle and instance-type smokes.
+- **M2 — terminated instances stay visible, and console output (slice 2A-3).**
+  A terminated instance is listed and described for one hour, as in AWS,
+  with its name, type and `terminated` state but no subnet, private IP or
+  ENI; its name and address are free at once, and `nephos reset` clears the
+  records. Terminating it again succeeds unchanged; stop, start and reboot
+  answer `IncorrectInstanceState`. Name lookups prefer a live instance.
+  `nephos instance console-output` (and `GET …/console-output`) returns the
+  most recent 64 KiB of the instance console: instances now get a console TTY,
+  so systemd's boot messages are captured, in a log capped at 1 MiB.
+  Instances created before this release have no console output. With a
+  console TTY, Podman reports a repeated hook failure only as "no logs from
+  conmon"; the instance keeps the hook's own reason from the first attempt
+  (the hook still runs and refuses every attempt).
 - **M2 — stop, start and reboot (slice 2A-2).** `nephos instance stop|start|
   reboot` (and `POST …/instances/{id}/stop|start|reboot`) follow EC2's
   states. Stop shuts systemd down cleanly and keeps the root filesystem, ENI
@@ -178,6 +194,11 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
 
 ### Changed
 
+- **API — `subnet_id`, `private_ip` and `eni_id` are optional on
+  instances** (M2 slice 2A-3). They are absent once an instance is
+  terminated, because its ENI and address are released. Generated Go clients
+  now use `*string` for them. `/v1` may change incompatibly before 1.0
+  (ADR-0008).
 - **Build — Go dependency refresh.** `modernc.org/sqlite` 1.64,
   `golang.org/x/sys` 0.51, `golang.org/x/term` 0.49, `kin-openapi` 0.154,
   the Moby API 1.57.1 and client 0.6.4, `coder/websocket` 1.8.16, and

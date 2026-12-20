@@ -18,10 +18,15 @@ func (s *server) checkInstances(w http.ResponseWriter) bool {
 }
 
 func instanceResponse(instance model.Instance) generated.Instance {
-	return generated.Instance{Id: instance.ID, Name: instance.Name, SubnetId: instance.SubnetID,
-		PrivateIp: instance.ENI.PrivateIP.String(), EniId: instance.ENI.ID,
+	response := generated.Instance{Id: instance.ID, Name: instance.Name,
 		InstanceType: generated.InstanceType(instance.InstanceType), State: generated.InstanceState(instance.State),
 		StateReason: instance.StateReason, Generation: instance.Generation, ObservedGeneration: instance.ObservedGeneration}
+	// A terminated instance has released its subnet placement, ENI and IP.
+	if instance.ENI.ID != "" {
+		subnet, address, eni := instance.SubnetID, instance.ENI.PrivateIP.String(), instance.ENI.ID
+		response.SubnetId, response.PrivateIp, response.EniId = &subnet, &address, &eni
+	}
+	return response
 }
 
 func (s *server) RunInstance(w http.ResponseWriter, r *http.Request, workspace generated.Workspace, params generated.RunInstanceParams) {

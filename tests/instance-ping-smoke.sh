@@ -226,7 +226,8 @@ command_console one -- ping -c 3 -W 2 10.0.2.4
 passed "already-running missing ENI repaired with preserved root and real ping"
 
 for id in "$one_id" "$two_id" "$overlap_id" "$remote_id"; do cli instance terminate "$id" --wait >/dev/null; done
-[ "$(cli instance list -o json | jq '.items | length')" -eq 0 ] || fail "instance rows remain"
+# Terminated instances stay listed for an hour without any network fields.
+[ "$(cli instance list -o json | jq '[.items[] | select(.state != "terminated" or .private_ip != null)] | length')" -eq 0 ] || fail "instance rows remain"
 [ -z "$(docker exec nephos podman ps -aq --filter label=io.nephos.managed=true)" ] || fail "managed runtime containers remain"
 for id in "$subnet_a1" "$subnet_a2" "$subnet_b1"; do cli subnet delete "$id" --wait >/dev/null; done
 for id in "$vpc_a" "$vpc_b"; do cli vpc delete "$id" --wait >/dev/null; done

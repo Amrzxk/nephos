@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Amrzxk/nephos/internal/compute"
@@ -18,14 +19,20 @@ import (
 const image = "nephos-ubuntu:dev"
 const instanceLabel = "io.nephos.instance-id"
 
+// consoleLogBytes caps each instance's console log.
+const consoleLogBytes = 1 << 20
+
 var instanceIDPattern = regexp.MustCompile("^i-[0-9a-f]{17}$")
 var runtimeIDPattern = regexp.MustCompile("^[0-9a-f]{64}$")
 
 type containerInspect struct {
 	ID     string `json:"Id"`
 	Name   string
-	Config struct{ Labels, Annotations map[string]string }
-	State  struct {
+	Config struct {
+		Labels, Annotations map[string]string
+		Tty                 bool
+	}
+	State struct {
 		Running bool
 		PID     int `json:"Pid"`
 	}
@@ -116,7 +123,14 @@ func (c *Client) Create(ctx context.Context, instance model.Instance) (compute.C
 		// UserNS. Match the CLI's ParseIDMapping(auto:size=65536) result too.
 		"idmappings": map[string]any{"HostUIDMapping": false, "HostGIDMapping": false, "AutoUserNs": true, "AutoUserNsOpts": map[string]uint32{"Size": 65536}},
 		"netns":      map[string]string{"nsmode": "none"},
-		"cap_add":    []string{"NET_ADMIN"}, "privileged": false, "seccomp_policy": "default",
+		// A console TTY gives systemd a /dev/console, like EC2's serial port.
+		// Podman logs it, which is what console-output reads; nothing attaches.
+		"terminal": true,
+		// Bound the console log so a chatty console cannot fill the volume;
+		// console-output reads only its last 64 KiB. containers.conf's
+		// log_size_max does not apply to API-created containers.
+		"log_configuration": map[string]any{"driver": "k8s-file", "size": consoleLogBytes},
+		"cap_add":           []string{"NET_ADMIN"}, "privileged": false, "seccomp_policy": "default",
 		"sysctl":          map[string]string{"net.ipv4.ping_group_range": "0 65535"},
 		"labels":          map[string]string{"io.nephos.managed": "true", instanceLabel: instance.ID, "io.nephos.workspace-id": "default"},
 		"annotations":     map[string]string{instanceLabel: instance.ID},
@@ -166,7 +180,12 @@ func (c *Client) Start(ctx context.Context, ref compute.Reference) error {
 	if _, err := c.inspectOwned(ctx, ref); err != nil {
 		return err
 	}
-	return c.request(ctx, http.MethodPost, "/containers/"+string(ref.ID)+"/start", nil, nil)
+	err := c.request(ctx, http.MethodPost, "/containers/"+string(ref.ID)+"/start", nil, nil)
+	var apiErr *APIError
+	if errors.As(err, &apiErr) && apiErr.Status == http.StatusInternalServerError && strings.Contains(apiErr.Detail, "no logs from conmon") {
+		return errors.Join(err, compute.ErrStartUndiagnosed)
+	}
+	return err
 }
 
 // Stop gracefully stops one verified instance without deleting its root.

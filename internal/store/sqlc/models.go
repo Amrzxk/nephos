@@ -96,6 +96,15 @@ type Subnet struct {
 	DeletionRequested  int64
 }
 
+type TerminatedInstance struct {
+	ID           string
+	WorkspaceID  string
+	Name         string
+	InstanceType string
+	Generation   int64
+	TerminatedAt int64
+}
+
 type Vpc struct {
 	ID                 string
 	WorkspaceID        string

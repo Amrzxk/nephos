@@ -410,6 +410,41 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /v1/workspaces/{workspace}/instances/{id}/console-output:
+    parameters:
+      - $ref: '#/components/parameters/Workspace'
+      - $ref: '#/components/parameters/ResourceID'
+    get:
+      operationId: getInstanceConsoleOutput
+      description: >-
+        The most recent 64 KiB the instance wrote to its console (systemd boot
+        messages and anything written to /dev/console), like EC2's
+        GetConsoleOutput. Available while the instance is pending, running,
+        stopping or stopped; a terminated instance answers
+        IncorrectInstanceState (409) because its container is gone.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Console output
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConsoleOutput'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          description: ServiceUnavailable (the runtime could not be read; retry)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /v1/workspaces/{workspace}/instances/{id}/console:
     parameters:
       - $ref: '#/components/parameters/Workspace'
@@ -669,13 +704,17 @@ components:
     Instance:
       type: object
       additionalProperties: false
-      required: [id, name, subnet_id, private_ip, eni_id, instance_type, state, state_reason, generation, observed_generation]
+      description: >-
+        A terminated instance stays visible for one hour, as in AWS. Its
+        container, ENI and private IP are released at termination, so
+        subnet_id, private_ip and eni_id are absent once it is terminated.
+      required: [id, name, instance_type, state, state_reason, generation, observed_generation]
       properties:
         id: {type: string}
         name: {type: string}
-        subnet_id: {type: string}
-        private_ip: {type: string}
-        eni_id: {type: string}
+        subnet_id: {type: string, description: Absent once terminated}
+        private_ip: {type: string, description: Absent once terminated}
+        eni_id: {type: string, description: Absent once terminated}
         instance_type:
           $ref: '#/components/schemas/InstanceType'
         state:
@@ -684,6 +723,22 @@ components:
         state_reason: {type: string}
         generation: {type: integer, format: int64}
         observed_generation: {type: integer, format: int64}
+    ConsoleOutput:
+      type: object
+      additionalProperties: false
+      required: [instance_id, output, timestamp]
+      properties:
+        instance_id: {type: string}
+        output:
+          type: string
+          description: >-
+            The most recent 64 KiB of the instance's console, as text. Bytes
+            that are not UTF-8 are replaced. Empty until the instance first
+            boots, and for instances launched before console capture existed.
+        timestamp:
+          type: string
+          format: date-time
+          description: When the output was read
     InstancesPage:
       type: object
       additionalProperties: false

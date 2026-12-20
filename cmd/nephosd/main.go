@@ -154,8 +154,14 @@ func serve(ctx context.Context, ln net.Listener, tokenPath, dbPath, hookPath str
 	reset := service.NewReset(s, resources, instanceService, resetGuard,
 		newResetVerifier(lifetime, gate, s, runtime, network, checker, mutationFailure))
 	var ready atomic.Bool
-	h := apiserver.New(token, build, func() bool { return ready.Load() && !starts.failed.Load() }, resources, instanceService, s, starts, apiserver.WithConsoleLifecycle(consoleAdmission(gate), refs),
-		apiserver.WithDegraded(func() bool { return controller.Degraded() || instances.Degraded() }), apiserver.WithReset(reset))
+	apiOptions := []apiserver.Option{apiserver.WithConsoleLifecycle(consoleAdmission(gate), refs),
+		apiserver.WithDegraded(func() bool { return controller.Degraded() || instances.Degraded() }), apiserver.WithReset(reset)}
+	if reader, ok := runtime.(compute.ConsoleReader); ok {
+		// Lookup goes through the owned runtime, so an unavailable runtime
+		// still fails the daemon closed; the log read itself is read-only.
+		apiOptions = append(apiOptions, apiserver.WithConsoleOutput(consoleOutputSource{starts, reader}))
+	}
+	h := apiserver.New(token, build, func() bool { return ready.Load() && !starts.failed.Load() }, resources, instanceService, s, starts, apiOptions...)
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return lifetime }}
 	serverDone := make(chan error, 1)
 	go func() { serverDone <- srv.Serve(ln) }()

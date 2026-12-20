@@ -227,8 +227,8 @@ nephos instance stop web --wait && nephos instance start web --wait   # same pri
 - [ ] SSH from one instance to another inside the VPC works with the key pair.
 - [ ] The IMDSv2 token flow works; with `http_tokens=required`, IMDSv1 requests receive 401.
 - [ ] Private DNS names resolve inside the VPC, without an internet gateway.
-- [ ] Stop/start keeps the root filesystem and private IP; terminate deletes the container and releases the IP.
-- [ ] Memory limits hold: a process exceeding the `t3.nano` limit is killed inside the instance, and the appliance is unaffected.
+- [x] Stop/start keeps the root filesystem and private IP; terminate deletes the container and releases the IP. Evidence: `tests/instance-lifecycle-smoke.sh` (a root-filesystem file, the ENI and the private IP survive stop/start and reboot, with real ICMP from another subnet before and after; terminating a stopped instance deletes its container and the next launch gets its IP) in [main CI run 50606177979](https://github.com/Amrzxk/nephos/actions/runs/50606177979).
+- [x] Memory limits hold: a process exceeding the `t3.nano` limit is killed inside the instance, and the appliance is unaffected. Evidence: `tests/instance-types-smoke.sh` (a 1.5 GiB allocation in a `t3.nano` raises `oom_kill` in the instance's cgroup; the instance, its console, nephosd and the appliance keep running with the same start time, restart count and PID) in [main CI run 50497537415](https://github.com/Amrzxk/nephos/actions/runs/50497537415).
 - [ ] The AMI builds reproducibly in CI and is referenced by digest.
 
 **Effort:** 45–55 h

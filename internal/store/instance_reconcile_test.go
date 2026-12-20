@@ -84,7 +84,33 @@ func TestInstanceRecordStatusAndDelete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if events[len(events)-1].Action != "deleted" || events[len(events)-1].ResourceID != "i-a" {
-		t.Fatalf("durable delete event missing: %+v", events)
+	if last := events[len(events)-1]; last.State != string(model.InstanceTerminated) || last.ResourceID != "i-a" {
+		t.Fatalf("durable terminated event missing: %+v", events)
+	}
+	// The terminated record keeps only what AWS still shows, and the private
+	// IP and indexes are free again.
+	visible, err := s.GetTerminatedInstance(ctx, "default", "i-a", time.Now().Add(-model.TerminatedInstanceRetention))
+	if err != nil || visible.State != model.InstanceTerminated || visible.Name != "a" || visible.SubnetID != "" || visible.ENI.ID != "" {
+		t.Fatalf("terminated record: %+v %v", visible, err)
+	}
+	var leases int
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM enis").Scan(&leases); err != nil || leases != 0 {
+		t.Fatalf("ENI lease retained: %d %v", leases, err)
+	}
+	if n, err := s.PurgeTerminatedInstances(ctx, "default", time.Now().Add(-time.Hour)); err != nil || n != 0 {
+		t.Fatalf("purged a record that is still visible: %d %v", n, err)
+	}
+	if n, err := s.PurgeTerminatedInstances(ctx, "default", time.Now().Add(time.Hour)); err != nil || n != 1 {
+		t.Fatalf("expired record not purged: %d %v", n, err)
+	}
+	if _, err := s.GetTerminatedInstance(ctx, "default", "i-a", time.Time{}); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("purged record still readable: %v", err)
+	}
+	events, err = s.EventsAfter(ctx, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := events[len(events)-1]; last.Action != "deleted" || last.ResourceID != "i-a" {
+		t.Fatalf("durable delete event missing after purge: %+v", events)
 	}
 }

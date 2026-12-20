@@ -2,9 +2,12 @@ package reconcile
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Amrzxk/nephos/internal/compute"
 	"github.com/Amrzxk/nephos/internal/model"
 	"github.com/Amrzxk/nephos/internal/service"
 	"github.com/Amrzxk/nephos/internal/store"
@@ -168,5 +171,38 @@ func TestInstanceTerminateStoppedInstance(t *testing.T) {
 	}
 	if _, err := s.GetInstance(ctx, "default", i.ID); err == nil || runtime.deletes != 1 {
 		t.Fatalf("stopped instance was not terminated: err=%v deletes=%d", err, runtime.deletes)
+	}
+}
+
+func TestUndiagnosedStartRetryKeepsTheHookReason(t *testing.T) {
+	ctx, s, subnet := instanceTestWorld(t)
+	i := testRunInstance(ctx, t, s, subnet, "hook", "")
+	runtime := &instanceTestRuntime{startErr: errors.New("crun: error executing hook `/usr/local/bin/nephos-hook` (exit code: 1)")}
+	c := NewInstances(s, &instanceTestNetwork{ready: true}, runtime, time.Minute)
+	if err := c.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	runtime.mu.Lock()
+	runtime.startErr = errors.Join(errors.New("container create failed (no logs from conmon)"), compute.ErrStartUndiagnosed)
+	runtime.mu.Unlock()
+	if err := c.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := mustInstance(ctx, t, s, i.ID)
+	if got.State != model.InstanceFailed || !strings.Contains(got.StateReason, "error executing hook") || runtime.starts != 2 {
+		t.Fatalf("undiagnosed retry replaced the hook reason: %+v starts=%d", got, runtime.starts)
+	}
+}
+
+func TestUndiagnosedFirstFailureIsStillReported(t *testing.T) {
+	ctx, s, subnet := instanceTestWorld(t)
+	i := testRunInstance(ctx, t, s, subnet, "hook", "")
+	runtime := &instanceTestRuntime{startErr: errors.Join(errors.New("container create failed (no logs from conmon)"), compute.ErrStartUndiagnosed)}
+	c := NewInstances(s, &instanceTestNetwork{ready: true}, runtime, time.Minute)
+	if err := c.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustInstance(ctx, t, s, i.ID); got.State != model.InstanceFailed || !strings.Contains(got.StateReason, "no logs from conmon") {
+		t.Fatalf("first undiagnosed failure hidden: %+v", got)
 	}
 }

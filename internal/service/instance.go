@@ -181,13 +181,32 @@ func (s *Instances) Run(ctx context.Context, input RunInstanceInput, key string)
 	return result, nil
 }
 
-// Get reads the committed snapshot by ID.
+// Get reads the committed snapshot by ID, including a terminated instance
+// that is still visible.
 func (s *Instances) Get(ctx context.Context, id string) (model.Instance, error) {
 	result, err := s.store.GetInstance(ctx, defaultWorkspace, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return model.Instance{}, instanceNotFound(id)
+		result, err = s.store.GetTerminatedInstance(ctx, defaultWorkspace, id, s.visibleSince())
+		if errors.Is(err, sql.ErrNoRows) {
+			return model.Instance{}, instanceNotFound(id)
+		}
 	}
 	return result, err
+}
+
+// visibleSince is the oldest termination time still visible.
+func (s *Instances) visibleSince() time.Time {
+	return s.now().UTC().Add(-model.TerminatedInstanceRetention)
+}
+
+// terminated reports a visible terminated instance inside a transaction, so
+// actions on it answer like AWS instead of InvalidInstanceID.NotFound.
+func (s *Instances) terminated(ctx context.Context, tx *store.Tx, id string) (model.Instance, bool, error) {
+	result, err := tx.GetTerminatedInstance(ctx, defaultWorkspace, id, s.visibleSince())
+	if errors.Is(err, sql.ErrNoRows) {
+		return model.Instance{}, false, nil
+	}
+	return result, err == nil, err
 }
 
 // List returns a stable ID-ordered page with a resource-specific cursor.
@@ -200,16 +219,35 @@ func (s *Instances) List(ctx context.Context, limit int, token string) (Instance
 	if err != nil {
 		return InstancePage{}, err
 	}
-	items, err := s.store.ListInstancePage(ctx, defaultWorkspace, after, size+1)
+	live, err := s.store.ListInstancePage(ctx, defaultWorkspace, after, size+1)
 	if err != nil {
 		return InstancePage{}, err
 	}
+	terminated, err := s.store.ListTerminatedInstancePage(ctx, defaultWorkspace, after, s.visibleSince(), size+1)
+	if err != nil {
+		return InstancePage{}, err
+	}
+	items := mergeByID(live, terminated, size+1)
 	page := InstancePage{Items: items}
 	if len(items) > size {
 		page.Items = items[:size]
 		page.NextPageToken = encodePageToken("instance", items[size-1].ID)
 	}
 	return page, nil
+}
+
+// mergeByID merges two ID-ordered lists into at most limit items. IDs are
+// random and unique across both tables, so no item appears twice.
+func mergeByID(a, b []model.Instance, limit int) []model.Instance {
+	merged := make([]model.Instance, 0, min(limit, len(a)+len(b)))
+	for len(merged) < limit && (len(a) > 0 || len(b) > 0) {
+		if len(b) == 0 || (len(a) > 0 && a[0].ID < b[0].ID) {
+			merged, a = append(merged, a[0]), a[1:]
+		} else {
+			merged, b = append(merged, b[0]), b[1:]
+		}
+	}
+	return merged
 }
 
 // Terminate records asynchronous deletion intent; the lease is not freed yet.
@@ -227,7 +265,16 @@ func (s *Instances) TerminateSnapshot(ctx context.Context, id string) (model.Ins
 	err := s.store.WithTx(ctx, func(tx *store.Tx) error {
 		current, err := tx.GetInstance(ctx, defaultWorkspace, id)
 		if errors.Is(err, sql.ErrNoRows) {
-			return instanceNotFound(id)
+			// Terminating a terminated instance succeeds without change, as in AWS.
+			gone, found, err := s.terminated(ctx, tx, id)
+			if err != nil {
+				return err
+			}
+			if !found {
+				return instanceNotFound(id)
+			}
+			result = gone
+			return nil
 		}
 		if err != nil {
 			return err

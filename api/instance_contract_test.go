@@ -20,6 +20,7 @@ func TestInstanceContract(t *testing.T) {
 		{http.MethodPost, collection + "/{id}/stop", "stopInstance", "Instance", 202},
 		{http.MethodPost, collection + "/{id}/start", "startInstance", "Instance", 202},
 		{http.MethodPost, collection + "/{id}/reboot", "rebootInstance", "Instance", 202},
+		{http.MethodGet, collection + "/{id}/console-output", "getInstanceConsoleOutput", "ConsoleOutput", 200},
 	} {
 		t.Run(tc.id, func(t *testing.T) {
 			op := operation(t, doc, tc.path, tc.method)
@@ -81,8 +82,9 @@ func TestInstanceContract(t *testing.T) {
 		fields []string
 	}{
 		{"RunInstanceRequest", []string{"name", "subnet_id"}},
-		{"Instance", []string{"id", "name", "subnet_id", "private_ip", "eni_id", "instance_type", "state", "state_reason", "generation", "observed_generation"}},
+		{"Instance", []string{"id", "name", "instance_type", "state", "state_reason", "generation", "observed_generation"}},
 		{"InstancesPage", []string{"items"}},
+		{"ConsoleOutput", []string{"instance_id", "output", "timestamp"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ref := doc.Components.Schemas[tc.name]
@@ -105,6 +107,14 @@ func TestInstanceContract(t *testing.T) {
 				if instanceType := schema.Properties["instance_type"]; instanceType == nil || instanceType.Value == nil ||
 					len(instanceType.Value.AllOf) != 1 || instanceType.Value.AllOf[0].Ref != "#/components/schemas/InstanceType" {
 					t.Error("instance_type must reference InstanceType")
+				}
+			}
+			if tc.name == "Instance" {
+				// A terminated instance has released these; they are optional.
+				for _, field := range []string{"subnet_id", "private_ip", "eni_id"} {
+					if schema.Properties[field] == nil || slices.Contains(schema.Required, field) {
+						t.Errorf("%s must be present and optional", field)
+					}
 				}
 			}
 			if tc.name == "InstancesPage" && schema.Properties["next_page_token"] == nil {

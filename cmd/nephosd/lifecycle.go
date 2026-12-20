@@ -197,6 +197,13 @@ func (p *pendingStarts) admitHook(ctx context.Context, ref compute.Reference) (f
 	return child.Close, nil
 }
 
+// consoleOutputSource pairs the owned runtime's Lookup with the runtime's
+// read-only console reader.
+type consoleOutputSource struct {
+	*pendingStarts
+	compute.ConsoleReader
+}
+
 func consoleAdmission(gate *lifecycle.Gate) func(context.Context, model.Instance) (context.Context, func() error, error) {
 	return func(ctx context.Context, instance model.Instance) (context.Context, func() error, error) {
 		lease, err := gate.Enter(ctx, instance.WorkspaceID)

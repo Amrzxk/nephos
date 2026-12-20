@@ -24,7 +24,9 @@ func resolveInstance(ctx context.Context, api *client.ClientWithResponses, refer
 	}
 	var token *string
 	seen := make(map[string]struct{})
-	match := ""
+	// A terminated instance stays listed for an hour and its name may already
+	// belong to a new instance; a live match wins over terminated ones.
+	match, terminated, terminatedMatches := "", "", 0
 	for {
 		limit := 100
 		response, err := api.ListInstancesWithResponse(ctx, "default", &client.ListInstancesParams{Limit: &limit, PageToken: token})
@@ -36,12 +38,18 @@ func resolveInstance(ctx context.Context, api *client.ClientWithResponses, refer
 		}
 		for i := range response.JSON200.Items {
 			item := &response.JSON200.Items[i]
-			if item.Name == reference {
-				if match != "" {
-					return "", fmt.Errorf("instance name %q is ambiguous", reference)
-				}
-				match = item.Id
+			if item.Name != reference {
+				continue
 			}
+			if item.State == client.InstanceStateTerminated {
+				terminated = item.Id
+				terminatedMatches++
+				continue
+			}
+			if match != "" {
+				return "", fmt.Errorf("instance name %q is ambiguous", reference)
+			}
+			match = item.Id
 		}
 		token = response.JSON200.NextPageToken
 		if token == nil || *token == "" {
@@ -52,10 +60,15 @@ func resolveInstance(ctx context.Context, api *client.ClientWithResponses, refer
 		}
 		seen[*token] = struct{}{}
 	}
-	if match == "" {
-		return "", fmt.Errorf("instance name %q not found", reference)
+	switch {
+	case match != "":
+		return match, nil
+	case terminatedMatches == 1:
+		return terminated, nil
+	case terminatedMatches > 1:
+		return "", fmt.Errorf("instance name %q matches %d terminated instances; use an ID", reference, terminatedMatches)
 	}
-	return match, nil
+	return "", fmt.Errorf("instance name %q not found", reference)
 }
 
 func waitInstance(ctx context.Context, api *client.ClientWithResponses, id string, deleting bool, timeout, interval time.Duration) (client.Instance, error) {
@@ -84,8 +97,13 @@ func waitInstanceUntil(ctx context.Context, api *client.ClientWithResponses, id 
 		}
 		response, err := api.GetInstanceWithResponse(waitCtx, "default", id)
 		if err == nil {
+			// A terminated instance stays visible for an hour; an expired
+			// one is gone. Either way termination finished.
 			if deleting && response.StatusCode() == http.StatusNotFound {
 				return client.Instance{}, nil
+			}
+			if deleting && response.JSON200 != nil && response.JSON200.State == client.InstanceStateTerminated {
+				return *response.JSON200, nil
 			}
 			if response.JSON200 == nil {
 				return client.Instance{}, responseError("wait for instance", response)

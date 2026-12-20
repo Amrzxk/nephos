@@ -155,3 +155,24 @@ DELETE FROM enis WHERE id = ? AND workspace_id = ?;
 
 -- name: DeleteInstance :exec
 DELETE FROM instances WHERE id = ? AND workspace_id = ?;
+
+-- name: InsertTerminatedInstance :exec
+INSERT INTO terminated_instances(id, workspace_id, name, instance_type, generation, terminated_at)
+VALUES (?, ?, ?, ?, ?, ?);
+
+-- name: GetTerminatedInstance :one
+SELECT * FROM terminated_instances
+WHERE id = ? AND workspace_id = ? AND terminated_at >= ?;
+
+-- name: ListTerminatedInstancePage :many
+SELECT * FROM terminated_instances
+WHERE workspace_id = ? AND id > ? AND terminated_at >= ?
+ORDER BY id LIMIT ?;
+
+-- name: ListExpiredTerminatedInstances :many
+SELECT * FROM terminated_instances
+WHERE workspace_id = ? AND terminated_at < ?
+ORDER BY id LIMIT ?;
+
+-- name: DeleteTerminatedInstance :exec
+DELETE FROM terminated_instances WHERE id = ? AND workspace_id = ?;

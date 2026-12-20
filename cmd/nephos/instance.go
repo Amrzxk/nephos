@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -44,7 +45,7 @@ func parseInstanceOptions(verb string, args []string, stderr *os.File) (instance
 	case "list":
 		fs.IntVar(&options.limit, "limit", 0, "page size, 1-100")
 		fs.StringVar(&options.pageToken, "page-token", "", "next page token")
-	case "describe":
+	case "describe", "console-output":
 	default:
 		return options, fmt.Errorf("unknown instance command %q", verb)
 	}
@@ -188,6 +189,8 @@ func instanceCommand(ctx context.Context, api *client.ClientWithResponses, cfg r
 		return writeResource(stdout, *response.JSON202, options.output)
 	case "stop", "start", "reboot":
 		return instancePower(ctx, api, cfg, verb, options, stdout)
+	case "console-output":
+		return instanceConsoleOutput(ctx, api, options, stdout)
 	}
 	return fmt.Errorf("unknown instance command %q", verb)
 }
@@ -253,4 +256,25 @@ func retryableRunStatus(response *client.RunInstanceResponse) bool {
 		return response.JSON503 == nil || response.JSON503.Code != "InsufficientInstanceCapacity"
 	}
 	return false
+}
+
+// instanceConsoleOutput prints the instance's recent console text as is, like
+// aws ec2 get-console-output --output text; -o json keeps the envelope.
+func instanceConsoleOutput(ctx context.Context, api *client.ClientWithResponses, options instanceOptions, stdout *os.File) error {
+	id, err := resolveInstance(ctx, api, options.reference)
+	if err != nil {
+		return err
+	}
+	response, err := api.GetInstanceConsoleOutputWithResponse(ctx, "default", id)
+	if err != nil {
+		return fmt.Errorf("console output: %w", err)
+	}
+	if response.JSON200 == nil {
+		return responseError("console output", response)
+	}
+	if options.output == "json" {
+		return json.NewEncoder(stdout).Encode(*response.JSON200)
+	}
+	_, err = stdout.WriteString(response.JSON200.Output)
+	return err
 }

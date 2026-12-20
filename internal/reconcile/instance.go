@@ -146,6 +146,14 @@ func (c *InstanceController) Sweep(ctx context.Context) error {
 	defer done()
 	c.workMu.Lock()
 	defer c.workMu.Unlock()
+	// Terminated records are already invisible past their retention; purging
+	// them is housekeeping, so a failure is logged and retried next resync.
+	if _, err := c.store.PurgeTerminatedInstances(ctx, "default", time.Now().Add(-model.TerminatedInstanceRetention)); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		slog.Warn("purging expired terminated instances failed; next resync retries", "error", err)
+	}
 	after := ""
 	for {
 		page, err := c.store.ListInstancePage(ctx, "default", after, 100)
@@ -380,7 +388,13 @@ func (c *InstanceController) fail(ctx context.Context, instance model.Instance, 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := c.store.RecordInstance(ctx, instance, model.InstanceFailed, cause.Error(), false); err != nil {
+	reason := cause.Error()
+	// A retry that fails without a diagnostic keeps the reason the earlier
+	// attempt recorded, such as the hook's own error.
+	if errors.Is(cause, compute.ErrStartUndiagnosed) && instance.State == model.InstanceFailed && instance.StateReason != "" {
+		reason = instance.StateReason
+	}
+	if err := c.store.RecordInstance(ctx, instance, model.InstanceFailed, reason, false); err != nil {
 		if errors.Is(err, store.ErrStaleSnapshot) {
 			c.Enqueue(instance.ID)
 			return nil
