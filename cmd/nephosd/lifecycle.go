@@ -109,6 +109,18 @@ func (p *pendingStarts) Delete(ctx context.Context, ref compute.Reference) (err 
 	return p.Runtime.Delete(ctx, ref)
 }
 
+// Stop is a reconciler mutation (learner stop or reboot) under the same
+// effect lease and uncertainty policy as Delete. Daemon shutdown stops nested
+// instances through the raw runtime instead, after the gate is sealed.
+func (p *pendingStarts) Stop(ctx context.Context, ref compute.Reference, timeout time.Duration) (err error) {
+	lease, err := p.begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { p.finish(ctx, lease, err) }()
+	return p.Runtime.Stop(ctx, ref, timeout)
+}
+
 func (p *pendingStarts) Exec(ctx context.Context, ref compute.Reference, request compute.ExecRequest) (session compute.ExecSession, err error) {
 	lease, err := p.begin(ctx)
 	if err != nil {

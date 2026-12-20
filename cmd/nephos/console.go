@@ -10,8 +10,10 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/coder/websocket"
 
@@ -101,12 +103,18 @@ func runConsole(ctx context.Context, args []string, stdin, stdout, stderr *os.Fi
 		HTTPClient: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	})
 	cancel()
+	refusal := ""
 	if response != nil && response.Body != nil {
+		refusal = handshakeRefusal(response.Body)
 		_ = response.Body.Close()
 	}
 	if err != nil {
 		if response != nil {
-			fmt.Fprintf(errOutput, "nephos console: handshake HTTP %d\n", response.StatusCode)
+			if refusal != "" {
+				fmt.Fprintf(errOutput, "nephos console: %s (handshake HTTP %d)\n", refusal, response.StatusCode)
+			} else {
+				fmt.Fprintf(errOutput, "nephos console: handshake HTTP %d\n", response.StatusCode)
+			}
 		} else {
 			fmt.Fprintln(errOutput, "nephos console: connection failed")
 		}
@@ -302,4 +310,24 @@ func consoleSession(parent context.Context, conn *websocket.Conn, startRaw []byt
 			return 1, ctx.Err()
 		}
 	}
+}
+
+// handshakeRefusal renders the API error of a refused console handshake, such
+// as "IncorrectState: instance is not running", so a learner sees why. The
+// WebSocket client keeps at most 1 KiB of the refusal body; only the parsed
+// code and message are printed, never raw bytes.
+func handshakeRefusal(body io.Reader) string {
+	var refusal struct{ Code, Message string }
+	if json.NewDecoder(io.LimitReader(body, 4096)).Decode(&refusal) != nil || refusal.Code == "" {
+		return ""
+	}
+	printable := func(text string) string {
+		return strings.Map(func(r rune) rune {
+			if unicode.IsPrint(r) {
+				return r
+			}
+			return -1
+		}, text)
+	}
+	return printable(refusal.Code) + ": " + printable(refusal.Message)
 }

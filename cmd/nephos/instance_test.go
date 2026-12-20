@@ -119,7 +119,13 @@ func TestInstanceWait(t *testing.T) {
 			if tc.cancel {
 				cancel()
 			}
-			_, err = waitInstance(ctx, api, "i-1", tc.deleting, 20*time.Millisecond, time.Millisecond)
+			// Only the timeout case may expire; the others answer at once and
+			// get a generous deadline so slow CI runners cannot flake them.
+			timeout := 10 * time.Second
+			if tc.name == "timeout" {
+				timeout = 20 * time.Millisecond
+			}
+			_, err = waitInstance(ctx, api, "i-1", tc.deleting, timeout, time.Millisecond)
 			if tc.want == "" && err != nil {
 				t.Fatal(err)
 			}
@@ -178,5 +184,79 @@ func TestInstanceCLICapacityIsNotRetried(t *testing.T) {
 	code, _, errOut := runCLIWithAPI(context.Background(), t, cfg, "instance", "run", "big", "--subnet", "subnet-00000000000000001", "--instance-type", "t3.medium")
 	if code == 0 || posts != 1 || !strings.Contains(errOut, "InsufficientInstanceCapacity") {
 		t.Fatalf("code=%d posts=%d err=%q", code, posts, errOut)
+	}
+}
+
+func TestInstanceCLIPowerVerbs(t *testing.T) {
+	ctx := context.Background()
+	cfg := realResourceAPI(t)
+	for _, args := range [][]string{
+		{"vpc", "create", "vpc", "--cidr-block", "10.0.0.0/16"},
+		{"subnet", "create", "subnet", "--vpc", "vpc", "--cidr-block", "10.0.1.0/24", "--availability-zone", "local-1a"},
+		{"instance", "run", "web", "--subnet", "subnet"},
+	} {
+		if code, _, errOut := runCLIWithAPI(ctx, t, cfg, args...); code != 0 {
+			t.Fatal(errOut)
+		}
+	}
+	code, out, errOut := runCLIWithAPI(ctx, t, cfg, "instance", "stop", "web", "-o", "json")
+	var instance client.Instance
+	if code != 0 || json.Unmarshal([]byte(out), &instance) != nil || instance.State != client.InstanceStateStopping {
+		t.Fatalf("stop by name: code=%d out=%q err=%q", code, out, errOut)
+	}
+	// No reconciler runs here, so the instance stays stopping.
+	for _, verb := range []string{"start", "reboot"} {
+		code, _, errOut = runCLIWithAPI(ctx, t, cfg, "instance", verb, "web")
+		if code == 0 || !strings.Contains(errOut, "IncorrectInstanceState") {
+			t.Fatalf("%s of a stopping instance: code=%d err=%q", verb, code, errOut)
+		}
+	}
+	if code, _, errOut = runCLIWithAPI(ctx, t, cfg, "instance", "stop"); code != exitUsage {
+		t.Fatalf("stop without a name: code=%d err=%q", code, errOut)
+	}
+}
+
+func TestInstanceCLIPowerWait(t *testing.T) {
+	for _, tc := range []struct {
+		verb, path string
+		// states served by GET, in order; generation 2 is the request's.
+		states []string
+		want   client.InstanceState
+	}{
+		{"stop", "/stop", []string{`"stopping","generation":2,"observed_generation":1`, `"stopped","generation":2,"observed_generation":2`}, client.InstanceStateStopped},
+		{"start", "/start", []string{`"pending","generation":2,"observed_generation":1`, `"running","generation":2,"observed_generation":2`}, client.InstanceStateRunning},
+		// A reboot keeps the state running; only observed_generation shows it finished.
+		{"reboot", "/reboot", []string{`"running","generation":2,"observed_generation":1`, `"running","generation":2,"observed_generation":2`}, client.InstanceStateRunning},
+	} {
+		t.Run(tc.verb, func(t *testing.T) {
+			gets := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				const id = "i-0123456789abcdef0"
+				switch {
+				case r.Method == http.MethodPost && r.URL.Path == "/v1/workspaces/default/instances/"+id+tc.path:
+					w.WriteHeader(http.StatusAccepted)
+					fmt.Fprintf(w, `{"id":%q,"state":%s}`, id, tc.states[0])
+				case r.Method == http.MethodGet:
+					// The first GET resolves the ID; the wait then sees the
+					// transitional state once more before the final one.
+					state := tc.states[max(0, min(gets-1, len(tc.states)-1))]
+					gets++
+					fmt.Fprintf(w, `{"id":%q,"state":%s}`, id, state)
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer srv.Close()
+			cfg := resourceConfig{endpoint: srv.URL, credentialPath: tokenFile(t, testToken()), pollInterval: time.Millisecond}
+			code, out, errOut := runCLIWithAPI(context.Background(), t, cfg, "instance", tc.verb, "i-0123456789abcdef0", "--wait", "-o", "json")
+			var instance client.Instance
+			if code != 0 || json.Unmarshal([]byte(out), &instance) != nil || instance.State != tc.want || instance.ObservedGeneration != 2 {
+				t.Fatalf("code=%d out=%q err=%q", code, out, errOut)
+			}
+			if gets != 3 {
+				t.Fatalf("wait returned after %d GETs; it must poll past the transitional state", gets)
+			}
+		})
 	}
 }

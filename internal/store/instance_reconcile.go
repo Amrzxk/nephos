@@ -37,11 +37,12 @@ func (s *Store) RetainTerminatingRuntimeID(ctx context.Context, instanceID, runt
 
 // RecordInstance commits a generation-checked observed lifecycle status and event.
 func (s *Store) RecordInstance(ctx context.Context, snapshot model.Instance, status model.InstanceState, reason string, observed bool) error {
-	if status != model.InstanceRunning && status != model.InstanceFailed {
-		return fmt.Errorf("invalid reconciled instance status %q", status)
-	}
-	if observed && (status != model.InstanceRunning || snapshot.RuntimeID == "" || snapshot.DeletionRequested) {
-		return fmt.Errorf("cannot observe instance %s as %s", snapshot.ID, status)
+	switch {
+	case status == model.InstanceFailed && !observed:
+	case status == model.InstanceRunning && observed && snapshot.RuntimeID != "" && !snapshot.DeletionRequested && !snapshot.StopRequested:
+	case status == model.InstanceStopped && observed && !snapshot.DeletionRequested && snapshot.StopRequested:
+	default:
+		return fmt.Errorf("cannot record instance %s as %s (observed=%t)", snapshot.ID, status, observed)
 	}
 	return s.WithTx(ctx, func(tx *Tx) error {
 		current, err := tx.GetInstance(ctx, snapshot.WorkspaceID, snapshot.ID)
@@ -55,19 +56,27 @@ func (s *Store) RecordInstance(ctx context.Context, snapshot model.Instance, sta
 			return ErrStaleSnapshot
 		}
 		generation := current.ObservedGeneration
+		// Only an observed running root proves the instance was provisioned;
+		// stopping a never-created instance leaves nothing to retain.
 		provisioned := int64(0)
-		if current.Provisioned || observed {
+		if current.Provisioned || (observed && status == model.InstanceRunning) {
 			provisioned = 1
 		}
+		// Observing the converged generation serves any reboot request at
+		// that generation; a later request bumps the generation again.
+		reboot := current.RebootRequested
 		if observed {
 			generation = current.Generation
+			reboot = false
 		}
-		if current.State == status && current.StateReason == reason && current.ObservedGeneration == generation && current.Provisioned == (provisioned != 0) {
+		if current.State == status && current.StateReason == reason && current.ObservedGeneration == generation &&
+			current.Provisioned == (provisioned != 0) && current.RebootRequested == reboot {
 			return nil
 		}
 		now := time.Now().UTC().Unix()
 		if err := tx.q.UpdateInstanceStatus(ctx, sqlc.UpdateInstanceStatusParams{State: string(status), StateReason: reason,
-			ObservedGeneration: generation, UpdatedAt: now, Provisioned: provisioned, ID: current.ID, WorkspaceID: current.WorkspaceID}); err != nil {
+			ObservedGeneration: generation, UpdatedAt: now, Provisioned: provisioned, RebootRequested: boolInt(reboot),
+			ID: current.ID, WorkspaceID: current.WorkspaceID}); err != nil {
 			return fmt.Errorf("record instance %s status: %w", current.ID, err)
 		}
 		if !current.DeletionRequested {
@@ -110,4 +119,32 @@ func (s *Store) FinishInstanceTermination(ctx context.Context, snapshot model.In
 		return tx.AppendEvent(ctx, Event{WorkspaceID: current.WorkspaceID, ResourceType: "instance", ResourceID: current.ID,
 			Action: "deleted", State: "deleted", Generation: current.Generation, CreatedAt: time.Now().UTC().Unix()})
 	})
+}
+
+// PowerIntent is one learner stop, start or reboot request.
+type PowerIntent struct {
+	Stop, Reboot bool
+	State        model.InstanceState
+}
+
+// SetInstancePower records a power request against the exact generation the
+// caller validated, so a concurrent request or termination makes it stale.
+func (tx *Tx) SetInstancePower(ctx context.Context, snapshot model.Instance, intent PowerIntent, now time.Time) error {
+	count, err := tx.q.SetInstancePower(ctx, sqlc.SetInstancePowerParams{StopRequested: boolInt(intent.Stop),
+		RebootRequested: boolInt(intent.Reboot), State: string(intent.State), UpdatedAt: now.Unix(),
+		ID: snapshot.ID, WorkspaceID: snapshot.WorkspaceID, Generation: snapshot.Generation})
+	if err != nil {
+		return fmt.Errorf("set instance %s power: %w", snapshot.ID, err)
+	}
+	if count != 1 {
+		return ErrStaleSnapshot
+	}
+	return nil
+}
+
+func boolInt(value bool) int64 {
+	if value {
+		return 1
+	}
+	return 0
 }

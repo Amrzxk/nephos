@@ -13,6 +13,16 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
 
 ### Added
 
+- **M2 — stop, start and reboot (slice 2A-2).** `nephos instance stop|start|
+  reboot` (and `POST …/instances/{id}/stop|start|reboot`) follow EC2's
+  states. Stop shuts systemd down cleanly and keeps the root filesystem, ENI
+  and private IP; a stopped instance holds no capacity and stays stopped
+  across an appliance restart. Start reuses the same root and address and is
+  capacity-checked. Reboot keeps the state `running` and is a clean stop plus
+  an admitted start, so per-boot `/run` is fresh. Actions in the wrong state
+  fail with `IncorrectInstanceState` (409). `nephos console` now prints the
+  API's reason when the console is refused. `tests/instance-lifecycle-smoke.sh`
+  proves all of this with real ICMP from another subnet.
 - **M2 — instance types, capacity and quota (slice 2A-1).** `nephos instance
   run --instance-type` (and `instance_type` in the API) chooses `t3.nano`,
   `t3.micro` (the default), `t3.small` or `t3.medium`. Each is a real cgroup

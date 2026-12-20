@@ -215,13 +215,19 @@ bin/nephos instance run two --subnet 'App β' --instance-type t3.nano --wait -o 
 bin/nephos instance list --limit 50 -o json
 bin/nephos console one -- ping -c 3 10.0.2.4
 bin/nephos console one                 # local terminal required; interactive Bash
+bin/nephos instance stop one --wait    # same root and private IP; no capacity held
+bin/nephos instance start one --wait
+bin/nephos instance reboot one --wait  # state stays running; /run is fresh
 bin/nephos instance terminate one --wait
 bin/nephos instance terminate two --wait
 ```
 
-`instance run|list|describe|terminate` resolves exact case-sensitive names or
-IDs; name resolution reads all pages. `--wait` reports running, failed reason,
-removal or a timeout; `--timeout` overrides the two-minute default. Run retries
+`instance run|list|describe|stop|start|reboot|terminate` resolves exact
+case-sensitive names or IDs; name resolution reads all pages. `--wait` reports
+running (stopped for `stop`), failed reason, removal or a timeout; `reboot
+--wait` returns once `observed_generation` catches up, because the state stays
+`running`. Starting needs capacity like a launch, and `stop`, `start` or
+`reboot` in the wrong state fails with `IncorrectInstanceState`; `--timeout` overrides the two-minute default. Run retries
 retain one idempotency key. `terminate --wait -o json` returns the original
 accepted deletion object once removal has been confirmed.
 

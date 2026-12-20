@@ -380,7 +380,7 @@ As in AWS, `running` means the machine has started, not that SSH is ready. Insta
 | **Security groups** | Stateful; allow rules only; SG references; default SG behavior; applies within a subnet; blocked traffic times out | All flows are tracked (AWS's untracked-connection nuance isn't modeled); quotas simplified |
 | **Network ACLs** | Stateless; ordered rule numbers; default allow-all; custom deny-all; subnet boundary only; don't filter VPC DNS or IMDS | None known |
 | **DNS and IMDS** | Resolver at base+2 and 169.254.169.253; IMDSv1 and v2; user data; public keys | No Route 53 hosted zones in the MVP; no IAM credential paths |
-| **Instances** | Lifecycle states; vCPU and memory per instance type; user data; key pairs; serial console | Shared kernel; no raw block devices; `free` and `nproc` show appliance totals; reboot is a container restart; no CPU credits |
+| **Instances** | Lifecycle states; vCPU and memory per instance type; user data; key pairs; serial console | Shared kernel; no raw block devices; `free` and `nproc` show appliance totals; reboot is a container stop and start, so per-boot `/run` is fresh but the kernel is shared; a stopped instance keeps its private IP (AWS also keeps it); no CPU credits |
 | **M1 ENIs and source check** | Primary private IP, routed local-VPC packets, rejection of forged IPv4 sources | One primary ENI per instance; fixed source check with no disable toggle. Additional ENIs, public/internet routing and SG/NACL policies belong to later milestones. |
 | **M1 restart and ENI recovery (4A)** | Retained private addressing, MAC/ENI identity and instance data; repaired local routing after appliance restart | Local appliance down/up is not an AWS stop/start API. Missing provisioned roots fail rather than reset silently. Existing veth repair requires reciprocal ownership and attachment to the verified pinned namespace; ambiguous attachment is refused. Local WSL2 proof exists; native CI is pending. |
 | **Regions and AZs** | AZ names and subnet placement | Logical only; one region |
@@ -517,8 +517,12 @@ deletes an existing retained root merely because recording failed. A missing
 previously provisioned root is visible failure, not silent AMI replacement.
 Schema 5 backfills provisioning history for running or previously observed
 rows; first observed running status, that monotonic fact, and its event commit
-atomically. Internal Stop now uses the same expected-identity contract; it
-is not a learner stop/start endpoint.
+atomically. Stop uses the same expected-identity contract. Since M2 slice
+2A-2 it serves learner stop and reboot as well as daemon shutdown: the
+reconciler stops under an effect lease, and a reboot is a stop followed by
+the reconciler's own admitted Start, so the createRuntime hook plumbs the new
+namespace exactly as on first boot and refuses any instance whose desired
+state is stopped.
 Whole-appliance startup refreshes private ephemeral runtime directories at
 `/var/lib/nephos/runroot`, `/run/libpod`, and `/run/crun` before the first
 Podman call, retaining graphroot `/var/lib/nephos/containers` and its container

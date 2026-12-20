@@ -174,6 +174,7 @@ func (tx *Tx) instanceFromRow(ctx context.Context, row sqlc.Instance) (model.Ins
 		Name: row.Name, InstanceType: row.InstanceType, State: model.InstanceState(row.State), StateReason: row.StateReason,
 		Generation: row.Generation, ObservedGeneration: row.ObservedGeneration,
 		DeletionRequested: row.DeletionRequested != 0, RuntimeID: row.RuntimeID.String,
+		StopRequested: row.StopRequested != 0, RebootRequested: row.RebootRequested != 0,
 		Provisioned: row.Provisioned != 0,
 		ENI: model.ENI{ID: eni.ID, WorkspaceID: eni.WorkspaceID, InstanceID: eni.InstanceID,
 			SubnetID: eni.SubnetID, ShortIndex: eni.ShortIndex, PrivateIP: address, MACAddress: eni.MacAddress,

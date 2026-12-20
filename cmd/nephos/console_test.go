@@ -277,3 +277,31 @@ func TestConsoleInteractive(t *testing.T) {
 		})
 	}
 }
+
+func TestConsoleRefusalShowsAPIReason(t *testing.T) {
+	for _, tc := range []struct{ name, body, want string }{
+		{"api error", `{"code":"IncorrectState","message":"instance is not running","resource_id":"i-00000000000000001"}`,
+			"nephos console: IncorrectState: instance is not running (handshake HTTP 409)\n"},
+		{"control characters dropped", "{\"code\":\"IncorrectState\",\"message\":\"not\\u001b[2J running\"}",
+			"nephos console: IncorrectState: not[2J running (handshake HTTP 409)\n"},
+		{"not an API error", `<html>busy</html>`, "nephos console: handshake HTTP 409\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if strings.HasSuffix(r.URL.Path, "/console") {
+					w.WriteHeader(http.StatusConflict)
+					fmt.Fprint(w, tc.body)
+					return
+				}
+				fmt.Fprint(w, `{"id":"i-00000000000000001","name":"one","state":"stopped"}`)
+			}))
+			defer srv.Close()
+			cfg := resourceConfig{endpoint: srv.URL, credentialPath: tokenFile(t, testToken())}
+			code, _, errOut := runConsoleFiles(context.Background(), t, cfg, nil, nil, "i-00000000000000001", "--", "true")
+			if code == 0 || string(errOut) != tc.want {
+				t.Fatalf("code=%d stderr=%q, want %q", code, errOut, tc.want)
+			}
+		})
+	}
+}

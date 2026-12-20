@@ -156,3 +156,34 @@ func TestRequiredInspectionFailureClosesDaemonAdmission(t *testing.T) {
 		}
 	}
 }
+
+type uncertainStopRuntime struct{ compute.Runtime }
+
+func (uncertainStopRuntime) Stop(context.Context, compute.Reference, time.Duration) error {
+	return compute.ErrUncertainEffect
+}
+
+// A learner stop or reboot is a reconciler mutation: it needs an admitted
+// lease, and an unknown outcome fails the daemon closed like Delete.
+func TestLearnerStopIsLeasedAndFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	gate := lifecycle.NewGate()
+	failure := make(chan error, 1)
+	p := newOwnedRuntime(uncertainStopRuntime{}, gate, failure)
+	if err := p.Stop(ctx, compute.Reference{}, time.Second); err == nil || errors.Is(err, compute.ErrUncertainEffect) {
+		t.Fatalf("stop without an admitted lease reached the runtime: %v", err)
+	}
+	parent, _ := gate.Enter(ctx, "default")
+	if err := p.Stop(lifecycle.WithLease(ctx, parent), compute.Reference{}, time.Second); !errors.Is(err, compute.ErrUncertainEffect) {
+		t.Fatal(err)
+	}
+	_ = parent.Close()
+	select {
+	case err := <-failure:
+		if !errors.Is(err, compute.ErrUncertainEffect) {
+			t.Fatal(err)
+		}
+	default:
+		t.Fatal("uncertain stop did not fail daemon closed")
+	}
+}

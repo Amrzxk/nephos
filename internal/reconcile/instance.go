@@ -191,6 +191,10 @@ func (c *InstanceController) reconcileLocked(ctx context.Context, id string) err
 		c.setWaiting(id, false)
 		return c.terminate(ctx, instance)
 	}
+	if instance.StopRequested {
+		c.setWaiting(id, false)
+		return c.stop(ctx, instance)
+	}
 	// Register as waiting before the check, so a VPC that converges while
 	// Ready runs still wakes this instance; a spurious wake is harmless.
 	c.setWaiting(id, true)
@@ -222,6 +226,14 @@ func (c *InstanceController) reconcileLocked(ctx context.Context, id string) err
 	if instance.DeletionRequested || instance.RuntimeID != string(ref.ID) {
 		c.Enqueue(id)
 		return nil
+	}
+	if instance.RebootRequested {
+		// A reboot is a clean stop followed by this controller's own admitted
+		// Start, so the createRuntime hook plumbs the new namespace exactly as
+		// for a first boot. A raw runtime restart would bypass admission.
+		if err := c.runtime.Stop(ctx, ref, instanceStopTimeout); err != nil {
+			return c.fail(ctx, instance, err)
+		}
 	}
 	status, err := c.runtime.Inspect(ctx, ref)
 	if err != nil {
@@ -289,6 +301,45 @@ func (c *InstanceController) createdDuringStateChange(ctx context.Context, insta
 		return fmt.Errorf("record runtime %s: %w; cleanup failed: %w", instance.ID, recordErr, err)
 	}
 	c.Enqueue(instance.ID)
+	return nil
+}
+
+// instanceStopTimeout bounds a clean systemd shutdown (SIGRTMIN+3) before
+// the runtime kills the instance, like an EC2 stop that hangs.
+const instanceStopTimeout = 20 * time.Second
+
+// stop shuts the instance down cleanly and keeps its root and ENI. A stopped
+// instance has no network namespace; start plumbs a new one.
+func (c *InstanceController) stop(ctx context.Context, instance model.Instance) error {
+	ref, err := c.runtime.Lookup(ctx, runtimeReference(instance).Identity)
+	switch {
+	case errors.Is(err, compute.ErrNotFound):
+		if instance.Provisioned {
+			return c.fail(ctx, instance, fmt.Errorf("retained root for provisioned instance %s is missing: %w", instance.ID, err))
+		}
+		// Stopped before it was ever created: nothing runs and nothing is kept.
+	case err != nil:
+		return c.fail(ctx, instance, err)
+	default:
+		if err := c.runtime.Stop(ctx, ref, instanceStopTimeout); err != nil {
+			return c.fail(ctx, instance, err)
+		}
+		status, err := c.runtime.Inspect(ctx, ref)
+		if err != nil {
+			return c.fail(ctx, instance, err)
+		}
+		if status.Running {
+			return c.fail(ctx, instance, fmt.Errorf("runtime still reports instance %s running after stop", instance.ID))
+		}
+	}
+	if err := c.store.RecordInstance(ctx, instance, model.InstanceStopped, "", true); err != nil {
+		if errors.Is(err, store.ErrStaleSnapshot) {
+			c.Enqueue(instance.ID)
+			return nil
+		}
+		return err
+	}
+	c.clearRetry(instance.ID)
 	return nil
 }
 

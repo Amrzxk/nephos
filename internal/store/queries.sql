@@ -131,8 +131,14 @@ UPDATE instances SET runtime_id = ?
 WHERE id = ? AND deletion_requested = 1 AND runtime_id IS NULL;
 
 -- name: UpdateInstanceStatus :exec
-UPDATE instances SET state = ?, state_reason = ?, observed_generation = ?, updated_at = ?, provisioned = ?
+UPDATE instances SET state = ?, state_reason = ?, observed_generation = ?, updated_at = ?, provisioned = ?,
+    reboot_requested = ?
 WHERE id = ? AND workspace_id = ?;
+
+-- name: SetInstancePower :execrows
+UPDATE instances SET stop_requested = ?, reboot_requested = ?, state = ?, state_reason = '',
+    generation = generation + 1, updated_at = ?
+WHERE id = ? AND workspace_id = ? AND deletion_requested = 0 AND generation = ?;
 
 -- name: RebindRuntimeID :execrows
 UPDATE instances SET runtime_id = sqlc.arg(new_runtime_id)

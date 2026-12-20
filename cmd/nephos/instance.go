@@ -34,12 +34,12 @@ func parseInstanceOptions(verb string, args []string, stderr *os.File) (instance
 	fs.StringVar(&options.output, "o", "human", "output format: human or json")
 	fs.StringVar(&options.output, "output", "human", "output format: human or json")
 	switch verb {
-	case "run", "terminate":
+	case "run", "terminate", "stop", "start", "reboot":
 		if verb == "run" {
 			fs.StringVar(&options.subnet, "subnet", "", "subnet name or ID")
 			fs.StringVar(&options.instanceType, "instance-type", "", "t3.nano, t3.micro (default), t3.small or t3.medium")
 		}
-		fs.BoolVar(&options.wait, "wait", false, "wait for running or removal")
+		fs.BoolVar(&options.wait, "wait", false, "wait until the instance is running, stopped or removed")
 		fs.DurationVar(&options.timeout, "timeout", 2*time.Minute, "wait timeout")
 	case "list":
 		fs.IntVar(&options.limit, "limit", 0, "page size, 1-100")
@@ -186,8 +186,60 @@ func instanceCommand(ctx context.Context, api *client.ClientWithResponses, cfg r
 			}
 		}
 		return writeResource(stdout, *response.JSON202, options.output)
+	case "stop", "start", "reboot":
+		return instancePower(ctx, api, cfg, verb, options, stdout)
 	}
 	return fmt.Errorf("unknown instance command %q", verb)
+}
+
+// instancePower sends one stop, start or reboot request. With --wait, stop
+// waits for stopped, and start and reboot wait until the instance is running
+// at the generation the request created.
+func instancePower(ctx context.Context, api *client.ClientWithResponses, cfg resourceConfig, verb string, options instanceOptions, stdout *os.File) error {
+	id, err := resolveInstance(ctx, api, options.reference)
+	if err != nil {
+		return err
+	}
+	var instance *client.Instance
+	var response apiResponse
+	switch verb {
+	case "stop":
+		r, err := api.StopInstanceWithResponse(ctx, "default", id)
+		if err != nil {
+			return fmt.Errorf("stop instance: %w", err)
+		}
+		instance, response = r.JSON202, r
+	case "start":
+		r, err := api.StartInstanceWithResponse(ctx, "default", id)
+		if err != nil {
+			return fmt.Errorf("start instance: %w", err)
+		}
+		instance, response = r.JSON202, r
+	default:
+		r, err := api.RebootInstanceWithResponse(ctx, "default", id)
+		if err != nil {
+			return fmt.Errorf("reboot instance: %w", err)
+		}
+		instance, response = r.JSON202, r
+	}
+	if instance == nil {
+		return responseError(verb+" instance", response)
+	}
+	result := *instance
+	if options.wait {
+		target := client.InstanceStateRunning
+		if verb == "stop" {
+			target = client.InstanceStateStopped
+		}
+		generation := result.Generation
+		result, err = waitInstanceUntil(ctx, api, id, func(current client.Instance) bool {
+			return inState(target)(current) && current.Generation >= generation
+		}, options.timeout, cfg.pollInterval)
+		if err != nil {
+			return err
+		}
+	}
+	return writeResource(stdout, result, options.output)
 }
 
 // retryableRunStatus reports a gateway or readiness failure worth retrying.

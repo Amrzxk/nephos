@@ -63,6 +63,8 @@ type Instance struct {
 	RuntimeID          sql.NullString
 	Provisioned        int64
 	InstanceType       string
+	StopRequested      int64
+	RebootRequested    int64
 }
 
 type KernelIndex struct {

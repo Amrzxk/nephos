@@ -57,7 +57,7 @@ func NewHandler(s *store.Store, network ENIPlumber, admission ...Admission) http
 			if err != nil {
 				return err
 			}
-			if instance.DeletionRequested || instance.RuntimeID != request.ContainerID {
+			if instance.DeletionRequested || instance.StopRequested || instance.RuntimeID != request.ContainerID {
 				return fmt.Errorf("runtime identity does not match live desired instance")
 			}
 			subnet, err = tx.GetSubnet(ctx, "default", instance.SubnetID)
@@ -102,7 +102,7 @@ func NewHandler(s *store.Store, network ENIPlumber, admission ...Admission) http
 			return
 		}
 		current, err := s.GetInstance(ctx, "default", instance.ID)
-		if err != nil || current.Generation != instance.Generation || current.DeletionRequested || current.RuntimeID != request.ContainerID {
+		if err != nil || current.Generation != instance.Generation || current.DeletionRequested || current.StopRequested || current.RuntimeID != request.ContainerID {
 			http.Error(w, "instance desired state changed during plumbing", http.StatusConflict)
 			return
 		}
