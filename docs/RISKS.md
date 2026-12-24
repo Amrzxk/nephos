@@ -364,6 +364,10 @@ Risks whose mitigation lands in **M0–M8** must be mitigated before v0.1.0 (see
 - **Risk:** a compromised upstream package or image, or a malicious third-party lab pack that runs scripts.
 - **Mitigation:**
   - Base images pinned by digest; cosign signatures verified on pull; SBOMs.
+  - The AMI pins its base image and takes its packages from a dated snapshot of
+    the Ubuntu archive. CI builds it twice and compares (`make ami-check`). The
+    cost: security updates wait until someone moves the snapshot date
+    ([DEVELOPMENT](DEVELOPMENT.md)).
   - Renovate, `govulncheck`, and `npm audit` in CI.
   - Only built-in labs in the MVP. Signed catalogs with a trust prompt later (M15). Script checks run sandboxed ([LABS §8](LABS.md#8-safety-of-checks)).
 - **Milestone:** M2, M7, M8.

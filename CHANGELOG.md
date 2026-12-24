@@ -13,6 +13,9 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
 
 ### Added
 
+- **M2 — the AMI builds reproducibly (slice 2D).** Its base image is pinned by
+  digest and its packages to a dated snapshot of the Ubuntu archive. CI builds
+  it twice without a cache and fails if the images differ (`make ami-check`).
 - **M2 — VPC DNS (slice 2C).** Every VPC has a DNS resolver at 169.254.169.253
   and at its range plus two. Instances use it by default, and it needs no
   internet gateway. `ip-10-0-1-4.local-1.compute.internal` and its reverse
@@ -281,6 +284,11 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
 
 ### Fixed
 
+- **M2 — every instance has its own machine ID.** All instances shared the
+  `/etc/machine-id` baked into the AMI, so software that identifies a machine
+  by it could not tell them apart. systemd now creates it on first boot, and it
+  survives stop and start. Instances launched from an older AMI keep the shared
+  one.
 - **M2 — an instance keeps its SSH host keys.** An instance that was booting
   while the appliance stopped could lose the metadata service, take itself for
   a new instance and replace its host keys. cloud-init now trusts the identity
@@ -295,6 +303,12 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
   failure.** The kernel removes a deleted container's network interface in the
   background; when it won that race, the instance was marked `failed` with "no
   such device" until the retry.
+- **M1 — closing a console session no longer reports a changed supervisor.**
+  Under load, 1–2% of closes looked at the session's helper process just as it
+  exited or became the OCI runtime, and failed with "supervisor changed
+  identity while pinning", sometimes before the session was removed. An unclear
+  look is now repeated within the same 2-second limit; a process that stays
+  unclear is still an error.
 - **M1 — reconcilers no longer stop the daemon on transient errors.** A
   SQLite busy timeout or failed query is retried with backoff for that one
   resource, and the rest of the sweep continues. Only broken invariants stop

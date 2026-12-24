@@ -64,6 +64,25 @@ func matchesExecSupervisor(args []string, ref compute.Reference, id string) bool
 	return exec && flags["-c"] == string(ref.ID) && flags["-u"] == id && flags["-n"] == ref.Identity.InstanceID && flags["-b"] == bundle
 }
 
+// settledScan repeats a scan that failed until one succeeds or ctx ends. A
+// supervisor that exits, or a copy of it that becomes the OCI runtime, while
+// the scan looks at it seems to change its identity. Each scan is a complete
+// observation of its own, so a later success is as good as a first one, and a
+// process that stays unclear is still an error, never an absence.
+func settledScan(ctx context.Context, ref compute.Reference, id string, scan supervisorScan) ([]execSupervisor, error) {
+	for {
+		observed, err := scan(ctx, ref, id)
+		if err == nil {
+			return observed, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, errors.Join(ctx.Err(), err)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
 // Called only after authoritative session removal. Podman's default delayed
 // exit command preserves Wait status but leaves a conmon child sleeping. Kill
 // only that proven child; its parent naturally reaps and exits. A parent that
@@ -81,7 +100,7 @@ func joinExecSupervisors(ctx context.Context, ref compute.Reference, id string, 
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		observed, err := scan(ctx, ref, id)
+		observed, err := settledScan(ctx, ref, id, scan)
 		if err != nil {
 			return fmt.Errorf("inspect exec supervisors: %w", err)
 		}

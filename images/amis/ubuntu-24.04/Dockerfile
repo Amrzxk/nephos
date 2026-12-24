@@ -1,17 +1,42 @@
 # The built-in AMI: Ubuntu 24.04 as a system container (ADR-0004) with sshd
 # and cloud-init configured for the Nephos IMDS. The fixes below come from
 # SP1 and SP4 (docs/spikes/); each one prevented a plausible-but-wrong result.
-FROM ubuntu:24.04
+#
+# Two clean builds give the same image ID, and CI checks it (`make ami-check`).
+# The base image is pinned by digest, packages come from the Ubuntu archive as
+# it was at APT_SNAPSHOT, and `make ami` dates files with SOURCE_DATE_EPOCH,
+# the same moment. docs/DEVELOPMENT.md says how to move all three forward.
+ARG APT_SNAPSHOT=20261223T000000Z
+ARG SOURCE_DATE_EPOCH=1797984000
+
+FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS base
+
+# The snapshot service needs HTTPS, and the base image has no CA certificates.
+# Nothing of this stage enters the AMI.
+FROM base AS certificates
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
+
+FROM base
+ARG APT_SNAPSHOT
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV container=podman
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Installing packages also writes what differs on every build: logs, a cache,
+# and two identities. SSH host keys and the machine ID belong to an instance,
+# so sshd and systemd create them on first boot; baked in, every instance
+# would share them. systemd wants an empty /etc/machine-id for that.
+RUN --mount=type=bind,from=certificates,source=/etc/ssl/certs/ca-certificates.crt,target=/run/snapshot-ca.crt \
+    set -- -o APT::Snapshot="$APT_SNAPSHOT" -o Acquire::https::CaInfo=/run/snapshot-ca.crt -o Acquire::Retries=5 \
+    && apt-get "$@" update && apt-get "$@" install -y --no-install-recommends \
         systemd systemd-sysv dbus sudo \
         openssh-server openssh-client cloud-init \
         iproute2 iputils-ping nftables ca-certificates libcap2-bin \
         curl less lsb-release vim-tiny \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* /var/cache/ldconfig/aux-cache \
+        /var/log/alternatives.log /var/log/dpkg.log /var/log/apt/* \
+    && rm -f /etc/ssh/ssh_host_* /var/lib/dbus/machine-id \
+    && : > /etc/machine-id
 
 # Podman's defaults exclude CAP_NET_RAW. Ubuntu's ping file capability would
 # make exec fail before it can use an unprivileged ICMP socket. The runtime
@@ -112,13 +137,12 @@ RUN mkdir -p /etc/ssh/sshd_config.d \
        'UseDNS no' \
        > /etc/ssh/sshd_config.d/10-nephos.conf
 
-# Host keys are generated on first boot, never baked in, or every instance
-# would share them. Ubuntu ships ExecStartPre=/usr/sbin/sshd -t, and drop-ins
-# append, so the empty assignment resets the list first; otherwise the check
-# runs before any key exists. Socket activation is off: under ssh.socket the
-# port opens before sshd can fail, which would be a readiness signal that lies.
-RUN rm -f /etc/ssh/ssh_host_* \
-    && mkdir -p /etc/systemd/system/ssh.service.d \
+# Host keys are generated on first boot. Ubuntu ships
+# ExecStartPre=/usr/sbin/sshd -t, and drop-ins append, so the empty assignment
+# resets the list first; otherwise the check runs before any key exists. Socket
+# activation is off: under ssh.socket the port opens before sshd can fail,
+# which would be a readiness signal that lies.
+RUN mkdir -p /etc/systemd/system/ssh.service.d \
     && printf '%s\n' \
        '[Service]' \
        'ExecStartPre=' \
