@@ -90,8 +90,25 @@ WHERE id = ? AND workspace_id = ? AND deletion_requested = 0;
 SELECT COUNT(*) FROM instances WHERE subnet_id = ?;
 
 -- name: InsertInstance :exec
-INSERT INTO instances(id, workspace_id, subnet_id, short_index, name, instance_type, ami_id, key_name, public_key, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO instances(id, workspace_id, subnet_id, short_index, name, instance_type, ami_id, key_name, public_key,
+    http_endpoint, http_tokens, http_put_response_hop_limit, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: InsertInstanceUserData :exec
+INSERT INTO instance_user_data(instance_id, data) VALUES (?, ?);
+
+-- name: GetInstanceUserData :one
+SELECT data FROM instance_user_data WHERE instance_id = ?;
+
+-- name: GetInstanceMetadataByAddress :one
+SELECT instances.id, instances.workspace_id, instances.created_at, subnets.availability_zone,
+    subnets.cidr_block AS subnet_cidr_block, vpcs.cidr_block AS vpc_cidr_block,
+    EXISTS (SELECT 1 FROM instance_user_data WHERE instance_user_data.instance_id = instances.id) AS has_user_data
+FROM enis
+JOIN instances ON instances.id = enis.instance_id
+JOIN subnets ON subnets.id = enis.subnet_id
+JOIN vpcs ON vpcs.id = subnets.vpc_id
+WHERE subnets.vpc_id = ? AND enis.private_ip = ?;
 
 -- name: ListInstanceTypesForCapacity :many
 SELECT instance_type FROM instances

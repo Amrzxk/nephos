@@ -60,11 +60,19 @@ func gatewayAddresses(t *testing.T, name string) []string {
 		if err != nil {
 			return err
 		}
+		service := false
 		for _, addr := range addrs {
-			if addr.Label != "nxr0:gw" {
+			switch {
+			case addr.Label == "nxr0:gw":
+				got = append(got, addr.IPNet.String())
+			case addr.Label == "nxr0:svc" && addr.IPNet.String() == "169.254.169.254/32" && !service:
+				service = true
+			default:
 				return fmt.Errorf("unexpected unmanaged router address %s with label %q", addr.String(), addr.Label)
 			}
-			got = append(got, addr.IPNet.String())
+		}
+		if !service {
+			return fmt.Errorf("the router lacks the metadata service address")
 		}
 		return nil
 	})

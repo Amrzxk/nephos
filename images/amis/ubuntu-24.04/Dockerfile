@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         systemd systemd-sysv dbus sudo \
         openssh-server openssh-client cloud-init \
         iproute2 iputils-ping nftables ca-certificates libcap2-bin \
-        curl less vim-tiny \
+        curl less lsb-release vim-tiny \
     && rm -rf /var/lib/apt/lists/*
 
 # Podman's defaults exclude CAP_NET_RAW. Ubuntu's ping file capability would
@@ -34,26 +34,38 @@ RUN systemctl mask \
         e2scrub_reap.service
 
 # cloud-init reads the Nephos IMDS at 169.254.169.254 inside the VPC
-# (ARCHITECTURE §5.1). strict_id is off because Nephos is not EC2. The stock
-# 120 s metadata wait is sized for a real cloud; Nephos serves IMDS from the
-# instance's own VPC router, so a reachable service answers in under a
+# (ARCHITECTURE §5.1) with its Ec2 datasource. DataSourceNephos.py only makes
+# that datasource use IMDSv2 tokens, as on EC2; datasource_pkg_list is
+# cloud-init's hook for such modules, so the package itself stays unmodified.
+# The stock metadata wait is sized for a real cloud; Nephos serves IMDS from
+# the instance's own VPC router, so a reachable service answers in under a
 # millisecond and an unreachable one should cost seconds, not minutes.
+#
+# The name must sort after Ubuntu's 90_dpkg.cfg, whose datasource_list would
+# win otherwise, so the build checks the merged configuration.
 #
 # The hostname is set at container creation (SP4: the instance cannot change
 # it), so cloud-init keeps it. The ENI is configured by the createRuntime hook
 # before PID 1 starts, so cloud-init's network stage has nothing to do and
 # `netplan apply` would only fail.
+COPY DataSourceNephos.py /usr/local/lib/python3.12/dist-packages/nephos_cloudinit/
 RUN printf '%s\n' \
-    'datasource_list: [ Ec2, None ]' \
+    'datasource_pkg_list: [ nephos_cloudinit ]' \
+    'datasource_list: [ Nephos, None ]' \
     'datasource:' \
     '  Ec2:' \
     '    metadata_urls: [ "http://169.254.169.254" ]' \
-    '    strict_id: false' \
     '    timeout: 1' \
     '    max_wait: 3' \
     'preserve_hostname: true' \
     'network: {config: disabled}' \
-    > /etc/cloud/cloud.cfg.d/90-nephos.cfg
+    > /etc/cloud/cloud.cfg.d/99-nephos.cfg \
+    && python3 -c "\
+from cloudinit import sources, util;\
+cfg = util.read_conf_with_confd('/etc/cloud/cloud.cfg');\
+found = sources.list_sources(cfg['datasource_list'], [sources.DEP_FILESYSTEM, sources.DEP_NETWORK], cfg['datasource_pkg_list'] + ['cloudinit.sources']);\
+names = [c.__name__ for c in found];\
+assert names == ['DataSourceNephos', 'DataSourceNone'], names"
 
 # ds-identify runs before cloud-init and, in a container, finds no recognised
 # platform and disables cloud-init before it looks at the datasource above

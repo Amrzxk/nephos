@@ -27,7 +27,10 @@ func (tx *Tx) InsertInstanceWithENI(ctx context.Context, instance model.Instance
 		ID: instance.ID, WorkspaceID: instance.WorkspaceID, SubnetID: instance.SubnetID,
 		ShortIndex: instance.ShortIndex, Name: instance.Name, InstanceType: instance.InstanceType,
 		AmiID:   sql.NullString{String: instance.AMIID, Valid: instance.AMIID != ""},
-		KeyName: instance.KeyName, PublicKey: instance.PublicKey, CreatedAt: now.Unix(), UpdatedAt: now.Unix(),
+		KeyName: instance.KeyName, PublicKey: instance.PublicKey,
+		HttpEndpoint: instance.MetadataOptions.HTTPEndpoint, HttpTokens: instance.MetadataOptions.HTTPTokens,
+		HttpPutResponseHopLimit: int64(instance.MetadataOptions.HTTPPutResponseHopLimit),
+		CreatedAt:               now.Unix(), UpdatedAt: now.Unix(),
 	}); err != nil {
 		return fmt.Errorf("insert instance %s: %w", instance.ID, err)
 	}
@@ -179,6 +182,8 @@ func (tx *Tx) instanceFromRow(ctx context.Context, row sqlc.Instance) (model.Ins
 	}
 	return model.Instance{
 		AMIID: ami.ID, ImageID: ami.ImageID, KeyName: row.KeyName, PublicKey: row.PublicKey,
+		MetadataOptions: model.MetadataOptions{HTTPEndpoint: row.HttpEndpoint, HTTPTokens: row.HttpTokens,
+			HTTPPutResponseHopLimit: int(row.HttpPutResponseHopLimit)},
 		ID: row.ID, WorkspaceID: row.WorkspaceID, SubnetID: row.SubnetID, ShortIndex: row.ShortIndex,
 		Name: row.Name, InstanceType: row.InstanceType, State: model.InstanceState(row.State), StateReason: row.StateReason,
 		Generation: row.Generation, ObservedGeneration: row.ObservedGeneration,

@@ -36,6 +36,15 @@ after.
 | **User data runs on first boot** | **PASS** | marker file written |
 | **The SSH public key is installed for the default user** | **PASS** | `ssh-ed25519 …` in `ubuntu`'s `authorized_keys` |
 
+> **Correction (2026-12-24, slice 2B-3).** The datasource was `DataSourceEc2`:
+> the name above came from a log line that lists candidates, and the final log
+> line says `Datasource DataSourceEc2`. The difference matters. cloud-init asks
+> for IMDSv2 tokens only when the hardware UUID says it runs on EC2, and it
+> ignores that UUID in a container, so the spike's instance used IMDSv1 and
+> `http_tokens=required` was tested only with curl. With tokens required, stock
+> cloud-init falls back to `DataSourceNone`. The AMI adds
+> `DataSourceNephos.py`, loaded through cloud-init's `datasource_pkg_list`.
+
 Stock cloud-init, with no patches, accepts a Nephos-served metadata service.
 The native Ubuntu 24.04 rerun passed all 16 assertions, selected
 `DataSourceEc2Local`, completed cloud-init with `status: done`, and reached sshd

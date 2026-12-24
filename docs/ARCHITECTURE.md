@@ -242,7 +242,7 @@ flowchart LR
 | **Instance** | A Podman system container: systemd, sshd, cloud-init, `userns=auto`, cgroup limits | Container name = `i-…` | See [ADR-0004](adr/0004-instances-as-system-containers.md) for deviations from EC2. |
 | **Instance type** | CPU quota, memory limit, pids limit | `t3.nano` (2 vCPU, 0.5 GiB), `t3.micro` (2 vCPU, 1 GiB), `t3.small` (2 vCPU, 2 GiB), `t3.medium` (2 vCPU, 4 GiB) | vCPU and memory match AWS. CPU is capped by the appliance's CPUs. No CPU credits or bandwidth limits. |
 | **AMI** | An OCI image with systemd, sshd, and cloud-init; the ID maps to an image digest | `ubuntu-24.04`, `ami-…` | Pulled once and cached on the volume. |
-| **Key pair** | Public key stored in the database; the private key is returned once at creation and never stored (or you import your own public key) | `key-…` | An instance copies the public key at launch, so deleting the key pair never affects it. Served at IMDS `public-keys`; cloud-init installs it for the default user (both from slice 2B-3). Create makes ed25519 keys only (EC2 defaults to RSA) and takes no `Idempotency-Key` ([ADR-0012](adr/0012-key-pair-creation-is-not-idempotent.md)). Import takes OpenSSH-format ed25519 or RSA keys. Fingerprints match EC2's. Deleting a missing key pair answers 404. |
+| **Key pair** | Public key stored in the database; the private key is returned once at creation and never stored (or you import your own public key) | `key-…` | An instance copies the public key at launch, so deleting the key pair never affects it. Served at IMDS `public-keys`; cloud-init installs it for the default user on first boot. Create makes ed25519 keys only (EC2 defaults to RSA) and takes no `Idempotency-Key` ([ADR-0012](adr/0012-key-pair-creation-is-not-idempotent.md)). Import takes OpenSSH-format ed25519 or RSA keys. Fingerprints match EC2's. Deleting a missing key pair answers 404. |
 | **Route table** | A Linux routing table (ID 1000 + index) in the VPC namespace, plus `ip rule iif ve<short> lookup <table>` for each ENI in associated subnets | `rtb-…` | The local-route rule always comes first. Unmatched traffic hits a silent blackhole. Routes whose target was deleted become blackhole routes, with status `blackhole` in the API. |
 | **Main route table** | The table used by subnets with no explicit association | `rtb-…` (main) | Adding 0.0.0.0/0 → IGW here makes every unassociated subnet public, a classic mistake reproduced faithfully. |
 | **Internet gateway** | A veth pair between the VPC namespace and `nx-edge`; 1:1 NAT rules on that link inside the VPC namespace; routes in `nx-edge` for the VPC's public /32s | `ig<short>`, `igw-…` | Must be attached. Only ENIs with a public or Elastic IP can reach the internet; inbound works only to mapped public IPs. |
@@ -251,8 +251,8 @@ flowchart LR
 | **Security group** | Per-ENI chains `sg_in_<eni>` and `sg_out_<eni>` built from every attached SG; IP sets for SG references; conntrack for statefulness | `sg-…`, rules `sgr-…` | New SG: all egress allowed, no ingress. Default SG: ingress from its own members. Up to 5 SGs per ENI. Blocked packets are dropped, so connections time out. |
 | **Network ACL** | Per-subnet chains `nacl_in_<subnet>` and `nacl_out_<subnet>`; rules in rule-number order; allow = `return`, deny = `drop`, final `drop` | `acl-…` | Stateless. Applies only when crossing a subnet boundary. Default NACL allows everything; a custom NACL denies everything until you add rules. |
 | **VPC DNS** | A Go resolver listening inside the VPC namespace on base+2 and 169.254.169.253; answers private hostnames and forwards other queries upstream from the appliance | `ip-10-0-1-10.local-1.compute.internal` | Works without an internet gateway, as in AWS. Honors `enable_dns_support` and `enable_dns_hostnames`. |
-| **Instance metadata (IMDS)** | A Go HTTP server on 169.254.169.254:80 inside the VPC namespace; identifies the caller by source address and incoming interface; IMDSv1 and IMDSv2 tokens | `/latest/meta-data/…` | `http_tokens` = `optional` or `required` per instance (teaches IMDSv2). No IAM credential paths. |
-| **User data** | Stored with the instance, served at `/latest/user-data`, run by cloud-init at first boot | — | Output appears in `/var/log/cloud-init-output.log` inside the instance. |
+| **Instance metadata (IMDS)** | A Go HTTP server on 169.254.169.254:80 inside the VPC namespace; identifies the caller by its VPC and source address, which an instance cannot forge (the fixed source check); IMDSv1 and IMDSv2 tokens | `/latest/meta-data/…` | `metadata_options` per instance, set at launch: `http_endpoint`, `http_tokens` (`optional` or `required`, teaches IMDSv2) and `http_put_response_hop_limit`, enforced as the IP TTL of the token response. The listener is part of the VPC: a VPC is `available`, and its instances start, only while it serves. A VPC may not overlap 169.254.0.0/16. No IAM credential paths. |
+| **User data** | At most 16 KiB, stored apart from the instance row, served at `/latest/user-data`, run by cloud-init at first boot, deleted when the instance terminates | — | Set at launch only. No API response or log contains it. Output appears in `/var/log/cloud-init-output.log` inside the instance. |
 | **Simulated internet** | `nx-edge`: My IP 198.51.100.10; `echo.nephos.test` at 198.51.100.80; an uplink with MASQUERADE (disabled by `--sealed`) | `nx-edge` | See [ADR-0006](adr/0006-learner-access-through-simulated-internet.md). |
 | **Serial console** | A Podman exec session, clearly labeled as out-of-band | — | Bypasses networking by design; used to recover from lockouts. |
 
@@ -379,7 +379,7 @@ As in AWS, `running` means the machine has started, not that SSH is ready. Insta
 | **NAT gateway** | Needs an EIP; lives in a subnet; no SGs; depends on its subnet's route table | Private NAT gateways, bandwidth limits, and idle timeouts not modeled |
 | **Security groups** | Stateful; allow rules only; SG references; default SG behavior; applies within a subnet; blocked traffic times out | All flows are tracked (AWS's untracked-connection nuance isn't modeled); quotas simplified |
 | **Network ACLs** | Stateless; ordered rule numbers; default allow-all; custom deny-all; subnet boundary only; don't filter VPC DNS or IMDS | None known |
-| **DNS and IMDS** | Resolver at base+2 and 169.254.169.253; IMDSv1 and v2; user data; public keys | No Route 53 hosted zones in the MVP; no IAM credential paths |
+| **DNS and IMDS** | Resolver at base+2 and 169.254.169.253; IMDSv1 and v2; user data; public keys | No Route 53 hosted zones in the MVP; no IAM credential paths; metadata options cannot change after launch; `pendingTime` in the identity document is the creation time, not the latest start, and the document is not signed; no `security-groups` path until M4; an invalid token gets 401 also with `http_tokens=optional`; the AMI tells cloud-init that it runs on EC2 (`cloud-id` prints `aws`), because cloud-init uses tokens only there |
 | **Instances** | Lifecycle states; vCPU and memory per instance type; user data; key pairs; serial console | Shared kernel; no raw block devices; `free` and `nproc` show appliance totals; reboot is a container stop and start, so per-boot `/run` is fresh but the kernel is shared; the console is a container TTY whose log `console-output` reads (systemd boot messages; no kernel messages, since the kernel is shared); a stopped instance keeps its private IP (AWS also keeps it); no CPU credits |
 | **M1 ENIs and source check** | Primary private IP, routed local-VPC packets, rejection of forged IPv4 sources | One primary ENI per instance; fixed source check with no disable toggle. Additional ENIs, public/internet routing and SG/NACL policies belong to later milestones. |
 | **M1 restart and ENI recovery (4A)** | Retained private addressing, MAC/ENI identity and instance data; repaired local routing after appliance restart | Local appliance down/up is not an AWS stop/start API. Missing provisioned roots fail rather than reset silently. Existing veth repair requires reciprocal ownership and attachment to the verified pinned namespace; ambiguous attachment is refused. Local WSL2 proof exists; native CI is pending. |
@@ -494,15 +494,14 @@ The full design is in [ADR-0007](adr/0007-sqlite-state-and-reconciliation.md). O
   1. Run database migrations.
   2. Garbage-collect orphaned `nx-*` objects.
   3. Ensure `nx-edge`.
-  4. Reconcile every VPC.
+  4. Reconcile every VPC, including its DNS and IMDS listeners.
   5. Reconcile NAT gateways.
-  6. Start DNS and IMDS listeners.
-  7. Start instances whose desired state is `running`.
-  8. Report ready: `/v1/health` returns `ready` only after the first full reconcile.
+  6. Start instances whose desired state is `running`.
+  7. Report ready: `/v1/health` returns `ready` only after the first full reconcile.
 - **M1 startup subset:** run migrations and orphan cleanup, then complete an
   initial reconcile sweep of explicitly created VPCs and instances before
   reporting ready. Individual failures are recorded on those resources. M1
-  has no default VPC. DNS and IMDS listeners are added in M2; `nx-edge` and
+  has no default VPC. M2 adds the IMDS listener (2B) and the DNS listener (2C) to each VPC; `nx-edge` and
   the default VPC arrive in M3; NAT gateways arrive in M5.
 - **Resync:** every 60 seconds, reconcilers compare observed kernel and runtime state with desired state and repair drift. For example, a namespace deleted by hand gets recreated.
 
@@ -799,7 +798,8 @@ nephos/
 │   │   ├── firewall/            # pure nftables renderer (golden tests) and applier
 │   │   ├── edge/                # nx-edge: vantage point, test endpoints, uplink
 │   │   ├── dns/                 # per-VPC resolver
-│   │   └── imds/                # instance metadata service
+│   │   ├── imds/                # instance metadata service: paths, tokens, status codes
+│   │   └── vpcsvc/              # listener lifetime inside VPC namespaces, tied to the VPC
 │   ├── compute/
 │   │   ├── runtime.go           # Runtime interface (ADR-0004)
 │   │   └── podman/              # libpod REST client and Runtime implementation

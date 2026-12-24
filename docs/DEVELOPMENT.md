@@ -220,10 +220,12 @@ Run two instances in different subnets, then send real packets through their
 VPC. Instances default to `t3.micro` (2 vCPU, 1 GiB, 512 tasks); pass
 `--instance-type t3.nano|t3.micro|t3.small|t3.medium` to choose another.
 They launch from the newest `ubuntu-24.04` AMI unless `--ami` names another
-AMI or an `ami-` ID, and are named for their address (`ip-10-0-1-4`). The
-AMI runs sshd (key-only) and cloud-init, which finds user data and the key
-chosen with `--key-name` once the metadata service lands in slice 2B-3; until
-then the key is recorded on the instance but not installed.
+AMI or an `ami-` ID, and are named for their address (`ip-10-0-1-4`). On
+first boot cloud-init installs the key chosen with `--key-name` for the
+`ubuntu` user and runs `--user-data` (text, or `file://` and a path; at most
+16 KiB, saved with LF line endings). Its output is in
+`/var/log/cloud-init-output.log`. Until M3, SSH works from one instance to
+another, not from your machine.
 The memory limits of all instances may total 4× the appliance memory
 (16 GiB with the default `--memory 4g`); beyond that, `instance run` fails
 with `InsufficientInstanceCapacity`:

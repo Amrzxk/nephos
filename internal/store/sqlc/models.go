@@ -56,26 +56,34 @@ type IdempotencyRequest struct {
 }
 
 type Instance struct {
-	ID                 string
-	WorkspaceID        string
-	SubnetID           string
-	ShortIndex         int64
-	Name               string
-	Generation         int64
-	ObservedGeneration int64
-	State              string
-	StateReason        string
-	CreatedAt          int64
-	UpdatedAt          int64
-	DeletionRequested  int64
-	RuntimeID          sql.NullString
-	Provisioned        int64
-	InstanceType       string
-	StopRequested      int64
-	RebootRequested    int64
-	AmiID              sql.NullString
-	KeyName            string
-	PublicKey          string
+	ID                      string
+	WorkspaceID             string
+	SubnetID                string
+	ShortIndex              int64
+	Name                    string
+	Generation              int64
+	ObservedGeneration      int64
+	State                   string
+	StateReason             string
+	CreatedAt               int64
+	UpdatedAt               int64
+	DeletionRequested       int64
+	RuntimeID               sql.NullString
+	Provisioned             int64
+	InstanceType            string
+	StopRequested           int64
+	RebootRequested         int64
+	AmiID                   sql.NullString
+	KeyName                 string
+	PublicKey               string
+	HttpEndpoint            string
+	HttpTokens              string
+	HttpPutResponseHopLimit int64
+}
+
+type InstanceUserDatum struct {
+	InstanceID string
+	Data       []byte
 }
 
 type KernelIndex struct {

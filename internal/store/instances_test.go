@@ -57,7 +57,7 @@ func TestInstanceMigrationUpgrade(t *testing.T) {
 	if err != nil || subnet.Name != "old subnet" || subnet.VPCID != "vpc-old" {
 		t.Fatalf("old data=%+v err=%v", subnet, err)
 	}
-	instance := model.Instance{ID: "i-old", WorkspaceID: "default", SubnetID: subnet.ID, Name: "new", InstanceType: model.DefaultInstanceType, Generation: 1, State: model.InstancePending}
+	instance := model.Instance{ID: "i-old", WorkspaceID: "default", SubnetID: subnet.ID, Name: "new", InstanceType: model.DefaultInstanceType, MetadataOptions: model.DefaultMetadataOptions(), Generation: 1, State: model.InstancePending}
 	eni := model.ENI{ID: "eni-old", WorkspaceID: "default", InstanceID: instance.ID, SubnetID: subnet.ID, PrivateIP: netip.MustParseAddr("10.0.1.4"), MACAddress: "02:00:00:00:00:01", Generation: 1}
 	err = s.WithTx(ctx, func(tx *Tx) error {
 		var err error

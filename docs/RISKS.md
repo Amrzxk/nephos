@@ -58,7 +58,7 @@ Risks whose mitigation lands in **M0–M8** must be mitigated before v0.1.0 (see
 - **Likelihood / impact:** Medium / Medium.
 - **Risk:** Units that expect a real machine fail (udev, logind, time sync). cloud-init waits for networking and slows boot. Upstream image updates break AMIs silently.
 - **Mitigation:**
-  - Nephos-built AMIs with irrelevant units masked and the cloud-init datasource preconfigured.
+  - Nephos-built AMIs with irrelevant units masked and the cloud-init datasource preconfigured. The AMI build fails if cloud-init no longer loads `DataSourceNephos.py`, and `tests/cloud-init-smoke.sh` launches with tokens required.
   - A boot-time budget test in CI (median under 5 s).
   - AMIs pinned by digest and rebuilt on a schedule with tests.
   - `nephos debug instance`.
@@ -269,6 +269,7 @@ Risks whose mitigation lands in **M0–M8** must be mitigated before v0.1.0 (see
 - **Mitigation:**
   - `userns=auto` is mandatory, and the reconciler verifies the UID mapping of every instance.
   - Default capabilities and seccomp; no devices; no Podman socket; metadata exposes no secrets.
+  - The metadata service (M2) is the one nephosd listener that instances can reach. It serves an instance only its own data, chosen by VPC and source address; it is read-only, takes no request body, and limits headers (8 KiB), time and connections (32 per source address), so one instance cannot occupy the control plane's database connection. IMDSv2 tokens are bound to one instance and to the running nephosd process.
   - Automated security tests assert that an instance can't see appliance processes, mounts, or other instances.
 - **Milestone:** M0 (SP1), M2, M8.
 - **Early warning:** failing security tests; container runtime CVEs.
@@ -292,6 +293,7 @@ Risks whose mitigation lands in **M0–M8** must be mitigated before v0.1.0 (see
 - **Mitigation:**
   - Public IPs exist only inside the appliance, and every access path is bound to localhost ([ADR-0006](adr/0006-learner-access-through-simulated-internet.md)).
   - AMIs allow key-only SSH, with no default passwords.
+  - User data may hold secrets, so no API response, list, idempotency replay or log contains it, and terminating the instance deletes it (M2). As on EC2, any process in the instance can read it, and it is stored unencrypted on the data volume.
   - `--sealed` mode.
   - No port-publishing feature. Any future "expose to LAN" option needs an ADR, an explicit opt-in, and warnings.
   - Egress rate limits if abuse ever appears.

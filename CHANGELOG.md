@@ -13,6 +13,20 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
 
 ### Added
 
+- **M2 — instance metadata, user data and SSH (slice 2B-3).** Every VPC serves
+  EC2's metadata service at 169.254.169.254, with IMDSv1 and IMDSv2.
+  `instance run --user-data` (text or `file://`, at most 16 KiB; API
+  `user_data` or `user_data_base64`) runs a script or cloud-config on first
+  boot, and `--key-name` now authorizes the key for `ubuntu`, so SSH works
+  between instances. `--http-tokens required`, `--http-endpoint disabled` and
+  `--http-put-response-hop-limit` (API `metadata_options`, Terraform's names)
+  behave as in EC2: 401 without a token, 403 when disabled, and a token
+  response that cannot travel further than its hop limit. An instance starts
+  only once its VPC's metadata service answers. User data is never returned by
+  the API and is deleted with the instance. A VPC may no longer overlap
+  169.254.0.0/16 (`InvalidVpc.Range`). `tests/cloud-init-smoke.sh` proves this
+  end to end; the median boot-to-sshd time of five launches was 1.2 s locally
+  against a 5 s limit.
 - **M2 — key pairs (slice 2B-2).** `nephos key-pair create|import|list|
   describe|delete` and `/key-pairs`. Create makes an ed25519 key and returns
   the private key once; Nephos never stores it, so this call alone takes no
@@ -22,8 +36,7 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
   (`--public-key file://…`). Fingerprints match EC2's; duplicates answer
   `InvalidKeyPair.Duplicate`. `instance run --key-name` (API `key_name`)
   copies the public key onto the instance, so deleting the key pair never
-  affects it. The key is recorded now and installed for SSH once the metadata
-  service lands (slice 2B-3). `nephos reset` also deletes key pairs.
+  affects it. `nephos reset` also deletes key pairs.
   `tests/key-pair-smoke.sh` proves this, including that the private key is
   nowhere on the data volume.
 - **M2 — the built-in AMI (slice 2B-1).** `images/amis/ubuntu-24.04` replaces

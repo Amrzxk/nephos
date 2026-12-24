@@ -73,7 +73,8 @@ demo disagree with that:
    - **Other AWS behaviors to reproduce:**
      - a token TTL outside 1–21600 seconds answers 400;
      - a `PUT` carrying `X-Forwarded-For` answers 403;
-     - `http_endpoint=disabled` answers 404 for everything.
+     - `http_endpoint=disabled` answers 403 for everything (corrected on
+       2026-12-24, section 7; this first said 404).
 8. **Caller identification.** The source IP alone is enough. M1's anti-spoof
    rule (`iifname . ip saddr @eni_sources`) already drops forged sources at
    the router, and each VPC has its own listener. So the lookup key is (VPC,
@@ -135,3 +136,52 @@ or AWS's settle each open point.
 | Fingerprint format | ed25519: base64 SHA-256 with `=` padding and no `SHA256:` prefix. RSA import: MD5 of the DER public key, colon-separated hex |
 | `create` without a place for the private key | `--output-file` is required unless `-o json` prints the response. The file is created before the request, so an unusable path never costs a key pair |
 | The key isn't installed until 2B-3 | `key_name` and the public key are recorded now; the documentation says that SSH works only from 2B-3 |
+
+## 7. Check before slice 2B-3 (2026-12-24)
+
+Sections 1 to 4 were checked again against the code and the
+[EC2 metadata documentation](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instancedata-data-retrieval.html).
+P2, P3 and P4 stand. No decision is left for the maintainer.
+
+**Corrections to this review:**
+
+- §3 item 7 said a disabled endpoint answers 404. EC2 answers **403**
+  ("the IMDS is turned off"). 404 is for a path that does not exist,
+  including `user-data` when none was given.
+
+**Problems found in the code:**
+
+| # | Problem | Resolution |
+|---|---|---|
+| P6 | The router refuses any address on `nxr0` that is not labeled as a gateway (`reconcileGateways`, `validateOrphanRouter`), so adding 169.254.169.254 would fail every VPC and block reset | A second owned label, `nxr0:svc`, with an exact allowed address. Gateway reconciliation, orphan validation and the inventory know both labels |
+| P7 | A VPC CIDR may cover 169.254.169.254 (`ParseCIDR` accepts any IPv4 range), so an instance could be given the metadata address | New VPCs that overlap 169.254.0.0/16 are refused with `InvalidVpc.Range`. An existing one goes to `failed` with that reason |
+| P8 | A namespace deleted by hand is recreated by the 60 s resync, but a listener would stay bound to the old one, with the VPC shown as `available` | A listener records its namespace's inode. `Ensure` replaces it when the inode differs or when serving has stopped, and a listener that stops by itself re-enqueues its VPC |
+| P9 | `IP_TTL` applies when a segment is sent, so restoring it after the token response would let a retransmission past the hop limit | The TTL is lowered before the token response and never raised again on that connection |
+| P10 | One instance looping on IMDS could occupy the single SQLite connection that the control plane uses | At most 32 open connections per source address, short timeouts and 8 KiB of headers |
+| P11 | Found by the first end-to-end run: cloud-init uses IMDSv2 tokens only on a machine it recognizes as EC2, never in a container, so an instance with `http_tokens=required` booted without user data or a key ([SP4](../../spikes/SP4-cloud-init-imds.md) had misread its own result) | The AMI adds `DataSourceNephos.py`, the Ec2 datasource with the platform name fixed to AWS, through cloud-init's `datasource_pkg_list`. cloud-init now always uses a token, as on EC2 |
+| P12 | The AMI's cloud-init settings were partly ignored since 2B-1: `90-nephos.cfg` sorts before Ubuntu's `90_dpkg.cfg`, whose `datasource_list` won, so every boot probed about 20 other clouds | Renamed to `99-nephos.cfg`. The AMI build now checks the merged configuration and fails if the datasource is not exactly ours |
+| P13 | cloud-init warned about two differences from an EC2 instance: no `network/interfaces/macs/` metadata and no `lsb_release` command | The service serves that tree for the ENI (without public IPs, IPv6 and security groups, which Nephos does not have yet), and the AMI installs `lsb-release` |
+
+**Open points:**
+
+| Open point | Resolution |
+|---|---|
+| Where does the code live? | `internal/network/imds` (ARCHITECTURE §13). It takes a lookup interface, so it never imports the store or a service. The VPC reconciler's engine opens listeners after the namespace converges and closes them before deleting it, including for orphans |
+| Instance start gate (P2) | Opening the listener is part of `EnsureVPC`, so a VPC is `available` only when its metadata service is serving. `Ready` and the hook already require that |
+| Field names | API `metadata_options` with `http_endpoint`, `http_tokens` and `http_put_response_hop_limit` (1 to 64), as in Terraform. The CLI uses one flag per field: `--http-endpoint`, `--http-tokens`, `--http-put-response-hop-limit` |
+| Changing the options or user data after launch | Not in M2. They are set at launch |
+| User data | `user_data` (text) or `user_data_base64`, not both; at most 16 KiB before encoding. The CLI always sends base64, so binary files work. Bytes are never changed; the CLI warns when a script starts with `#!` and has Windows line endings |
+| Is user data returned by the API? | No, as in EC2's DescribeInstances. It is kept in its own table, so lists and idempotency replays never carry it, and it is deleted with the instance |
+| Token errors | A missing or out-of-range TTL answers 400 and a `PUT` with `X-Forwarded-For` answers 403. An invalid token answers 401 even with `http_tokens=optional`; AWS documents 401 only for `required` |
+| Token response | It repeats the TTL in `X-aws-ec2-metadata-token-ttl-seconds`, which AWS SDKs read |
+| `security-groups` metadata | Absent (404) until security groups exist in M4, instead of a made-up `default` |
+| `pendingTime` in the identity document | The instance's creation time. EC2 uses the latest launch, which Nephos does not record; this goes in the fidelity table |
+| Instances launched before this slice | They get the defaults and no user data. cloud-init sees a new instance ID at their next boot, so it runs as a first boot once and replaces the SSH host keys |
+
+**Tests:** handler tests for every path, a dated version, both token modes and
+each error. Integration tests in the fixture appliance cover isolation between
+two VPCs with the same CIDR, the hop limit from a nested namespace (blocked at
+1, allowed at 2), listener replacement (P8), and a clean leak check after VPC
+deletion. A smoke test launches an instance right after its VPC and checks
+the user data marker, the SSH key, SSH between two instances, and the median
+boot-to-sshd time of five launches.
