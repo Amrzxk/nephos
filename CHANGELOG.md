@@ -291,6 +291,10 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
   often 169.254.169.254. An instance with an `unreachable` or `blackhole` route
   for that address ignored them and lost all inbound traffic. The router now
   asks as a subnet gateway.
+- **M2 — terminating an instance on a busy machine no longer shows a passing
+  failure.** The kernel removes a deleted container's network interface in the
+  background; when it won that race, the instance was marked `failed` with "no
+  such device" until the retry.
 - **M1 — reconcilers no longer stop the daemon on transient errors.** A
   SQLite busy timeout or failed query is retried with backoff for that one
   resource, and the rest of the sweep continues. Only broken invariants stop

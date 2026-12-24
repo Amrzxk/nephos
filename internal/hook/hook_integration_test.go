@@ -133,6 +133,16 @@ func hookWorld(t *testing.T, forceError bool, admission ...Admission) hookFixtur
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The kernel removes a deleted container's interfaces in the background,
+	// and a VPC with an ENI cannot be deleted. Like the reconciler, delete the
+	// ENI after the container and before the VPC.
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if err := engine.DeleteENI(cleanup, vpc, instance.ENI); err != nil {
+			t.Error(err)
+		}
+	})
 	id := created.Reference
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
