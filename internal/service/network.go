@@ -18,6 +18,29 @@ const defaultWorkspace = "default"
 type CreateVPCInput struct {
 	Name      string
 	CIDRBlock string
+	DNS       VPCDNSInput
+}
+
+// VPCDNSInput holds the requested DNS attributes of a VPC. A nil field keeps
+// the current value, or on create takes AWS's default: DNS support on, DNS
+// hostnames off.
+type VPCDNSInput struct {
+	EnableDNSSupport   *bool
+	EnableDNSHostnames *bool
+}
+
+func (input VPCDNSInput) apply(vpc *model.VPC) error {
+	if input.EnableDNSSupport != nil {
+		vpc.EnableDNSSupport = *input.EnableDNSSupport
+	}
+	if input.EnableDNSHostnames != nil {
+		vpc.EnableDNSHostnames = *input.EnableDNSHostnames
+		if vpc.EnableDNSHostnames && !vpc.EnableDNSSupport {
+			return &Error{Code: "InvalidParameterCombination", Status: 400, ResourceID: vpc.ID,
+				Message: "enable_dns_hostnames can only be enabled while enable_dns_support is true"}
+		}
+	}
+	return nil
 }
 
 // CreateSubnetInput is the M1 subset of a subnet create request.
@@ -69,7 +92,18 @@ func (n *Network) CreateVPC(ctx context.Context, input CreateVPCInput, key strin
 	if err := validateIdempotencyKey(key); err != nil {
 		return model.VPC{}, err
 	}
-	hash, err := hashPayload(name, cidr.String())
+	desired := model.VPC{WorkspaceID: defaultWorkspace, Name: name, CIDRBlock: cidr,
+		EnableDNSSupport: true, State: model.StatePending, Generation: 1}
+	if err := input.DNS.apply(&desired); err != nil {
+		return model.VPC{}, err
+	}
+	fields := []string{name, cidr.String()}
+	// Hashed only when set, so a request from before these attributes existed
+	// still matches its recorded result.
+	if input.DNS.EnableDNSSupport != nil || input.DNS.EnableDNSHostnames != nil {
+		fields = append(fields, fmt.Sprintf("dns:%t/%t", desired.EnableDNSSupport, desired.EnableDNSHostnames))
+	}
+	hash, err := hashPayload(fields...)
 	if err != nil {
 		return model.VPC{}, err
 	}
@@ -98,10 +132,8 @@ func (n *Network) CreateVPC(ctx context.Context, input CreateVPCInput, key strin
 		if err != nil {
 			return err
 		}
-		result = model.VPC{
-			ID: id, WorkspaceID: defaultWorkspace, Name: name, CIDRBlock: cidr,
-			ShortIndex: shortIndex, State: model.StatePending, Generation: 1,
-		}
+		result = desired
+		result.ID, result.ShortIndex = id, shortIndex
 		if err := tx.InsertVPC(ctx, result, now.Unix()); err != nil {
 			if store.IsUniqueViolation(err) {
 				return nameConflict("VPC", name)
@@ -157,6 +189,44 @@ func (n *Network) ListVPCs(ctx context.Context, limit int, token string) ([]mode
 	}
 	next := encodePageToken("vpc", items[size-1].ID)
 	return items[:size], next, nil
+}
+
+// ModifyVPC changes a VPC's DNS attributes, effective with the next query.
+func (n *Network) ModifyVPC(ctx context.Context, id string, input VPCDNSInput) (model.VPC, error) {
+	if input.EnableDNSSupport == nil && input.EnableDNSHostnames == nil {
+		return model.VPC{}, &Error{Code: "MissingParameter", Status: 400, ResourceID: id,
+			Message: "set enable_dns_support, enable_dns_hostnames or both"}
+	}
+	now := n.now().UTC()
+	var result model.VPC
+	err := n.store.WithTx(ctx, func(tx *store.Tx) error {
+		current, err := tx.GetVPC(ctx, defaultWorkspace, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return vpcNotFound(id)
+		}
+		if err != nil {
+			return err
+		}
+		if current.DeletionRequested {
+			return dependencyViolation(id, "VPC is deleting")
+		}
+		result = current
+		if err := input.apply(&result); err != nil {
+			return err
+		}
+		if result == current {
+			return nil
+		}
+		if result, err = tx.UpdateVPCDNS(ctx, result, now.Unix()); err != nil {
+			return err
+		}
+		return tx.AppendEvent(ctx, store.Event{
+			WorkspaceID: defaultWorkspace, ResourceType: "vpc", ResourceID: id,
+			Action: "modified", State: string(result.State), Generation: result.Generation,
+			CreatedAt: now.Unix(),
+		})
+	})
+	return result, err
 }
 
 // DeleteVPC validates dependencies and requests asynchronous teardown.

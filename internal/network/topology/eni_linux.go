@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/vishvananda/netlink"
+	"golang.org/x/sys/unix"
 
 	"github.com/Amrzxk/nephos/internal/model"
 	"github.com/Amrzxk/nephos/internal/network/netns"
@@ -267,7 +268,7 @@ func (e *Engine) DeleteENI(ctx context.Context, vpc model.VPC, eni model.ENI) er
 			if link.Type() != "veth" || record.ID != eni.ID || record.IP != eni.PrivateIP || record.MAC != eni.MACAddress {
 				return fmt.Errorf("refusing foreign router ENI %s", name)
 			}
-			if err := handle.LinkDel(link); err != nil {
+			if err := removeLink(handle, link); err != nil {
 				return fmt.Errorf("delete ENI %s: %w", name, err)
 			}
 		}
@@ -277,6 +278,15 @@ func (e *Engine) DeleteENI(ctx context.Context, vpc model.VPC, eni model.ENI) er
 		return nil
 	}
 	return err
+}
+
+// removeLink deletes a link that may already be gone: the kernel removes a
+// deleted container's links in the background, also after a lookup found one.
+func removeLink(handle *netlink.Handle, link netlink.Link) error {
+	if err := handle.LinkDel(link); err != nil && !errors.Is(err, unix.ENODEV) {
+		return err
+	}
+	return nil
 }
 
 func setENISysctls(name string) error {

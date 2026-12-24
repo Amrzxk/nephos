@@ -68,3 +68,28 @@ func TestOrphanVPCWithExitedENIAndStaleOwnedPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The kernel may remove a deleted container's link between the lookup and the
+// deletion of its router side.
+func TestRemoveLinkToleratesVanishedLink(t *testing.T) {
+	ctx, _, vpc, _ := eniTestWorld(t)
+	name, err := netns.Name(vpc.ShortIndex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := netns.WithHandle(ctx, name, func(h *netlink.Handle) error {
+		if err := h.LinkAdd(&netlink.Dummy{LinkAttrs: netlink.LinkAttrs{Name: "vanishing"}}); err != nil {
+			return err
+		}
+		link, err := h.LinkByName("vanishing")
+		if err != nil {
+			return err
+		}
+		if err := removeLink(h, link); err != nil {
+			return err
+		}
+		return removeLink(h, link)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -72,6 +72,7 @@ func TestM1ResourceOperations(t *testing.T) {
 		{http.MethodPost, collection + "vpcs", "createVpc", 201},
 		{http.MethodGet, collection + "vpcs", "listVpcs", 200},
 		{http.MethodGet, collection + "vpcs/{id}", "getVpc", 200},
+		{http.MethodPatch, collection + "vpcs/{id}", "modifyVpc", 200},
 		{http.MethodDelete, collection + "vpcs/{id}", "deleteVpc", 202},
 		{http.MethodPost, collection + "subnets", "createSubnet", 201},
 		{http.MethodGet, collection + "subnets", "listSubnets", 200},

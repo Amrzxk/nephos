@@ -139,7 +139,7 @@ func orphanLinks(ctx context.Context, namespace string, h *netlink.Handle, owner
 			if !remove {
 				return nil
 			}
-			return h.LinkDel(link)
+			return removeLink(h, link)
 		}); err != nil {
 			return false, fmt.Errorf("prove orphan ENI %s: %w", link.Attrs().Name, err)
 		}

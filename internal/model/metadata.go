@@ -10,7 +10,14 @@ import (
 // EC2. The VPC router holds it.
 var MetadataAddress = netip.AddrFrom4([4]byte{169, 254, 169, 254})
 
-// LinkLocalRange holds MetadataAddress. No VPC may overlap it, or an instance
+// ResolverAddress is where every VPC's DNS resolver answers, besides the VPC
+// range plus two. It is the same in every VPC, so the AMI can name it.
+var ResolverAddress = netip.AddrFrom4([4]byte{169, 254, 169, 253})
+
+// LocalRegion is the only Region; its Availability Zones are local-1a to c.
+const LocalRegion = "local-1"
+
+// LinkLocalRange holds MetadataAddress and ResolverAddress. No VPC may overlap it, or an instance
 // could be given the metadata service's own address.
 var LinkLocalRange = netip.PrefixFrom(netip.AddrFrom4([4]byte{169, 254, 0, 0}), 16)
 

@@ -21,6 +21,9 @@ type resourceOptions struct {
 	timeout   time.Duration
 	limit     int
 	pageToken string
+	// Nil unless the flag was given: the API then keeps or defaults the value.
+	dnsSupport   *bool
+	dnsHostnames *bool
 }
 
 func parseResourceOptions(kind, verb string, args []string, stderr *os.File) (resourceOptions, error) {
@@ -39,6 +42,11 @@ func parseResourceOptions(kind, verb string, args []string, stderr *os.File) (re
 	}
 	fs.StringVar(&options.output, "o", "human", "output format: human or json")
 	fs.StringVar(&options.output, "output", "human", "output format: human or json")
+	var dnsSupport, dnsHostnames bool
+	if kind == "vpc" && (verb == "create" || verb == "modify") {
+		fs.BoolVar(&dnsSupport, "enable-dns-support", true, "answer DNS queries in the VPC")
+		fs.BoolVar(&dnsHostnames, "enable-dns-hostnames", false, "resolve the private DNS names of instances; needs DNS support")
+	}
 	switch verb {
 	case "create":
 		fs.StringVar(&options.cidr, "cidr-block", "", "IPv4 CIDR block")
@@ -55,6 +63,10 @@ func parseResourceOptions(kind, verb string, args []string, stderr *os.File) (re
 		fs.IntVar(&options.limit, "limit", 0, "page size, 1-100")
 		fs.StringVar(&options.pageToken, "page-token", "", "next page token")
 	case "describe":
+	case "modify":
+		if kind != "vpc" {
+			return options, fmt.Errorf("unknown %s command %q", kind, verb)
+		}
 	default:
 		return options, fmt.Errorf("unknown %s command %q", kind, verb)
 	}
@@ -78,10 +90,18 @@ func parseResourceOptions(kind, verb string, args []string, stderr *os.File) (re
 	}
 	explicitLimit := false
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "limit" {
+		switch f.Name {
+		case "limit":
 			explicitLimit = true
+		case "enable-dns-support":
+			options.dnsSupport = &dnsSupport
+		case "enable-dns-hostnames":
+			options.dnsHostnames = &dnsHostnames
 		}
 	})
+	if verb == "modify" && options.dnsSupport == nil && options.dnsHostnames == nil {
+		return options, fmt.Errorf("--enable-dns-support or --enable-dns-hostnames is required")
+	}
 	if verb == "list" && ((explicitLimit && options.limit < 1) || options.limit > 100) {
 		return options, fmt.Errorf("--limit must be 1-100")
 	}
@@ -122,7 +142,7 @@ func writeResource(stdout *os.File, value any, output string) error {
 	}
 	switch item := value.(type) {
 	case client.Vpc:
-		_, err := fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", item.Id, item.Name, item.CidrBlock, item.State)
+		_, err := fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\tdns_support=%t\tdns_hostnames=%t\n", item.Id, item.Name, item.CidrBlock, item.State, item.EnableDnsSupport, item.EnableDnsHostnames)
 		return err
 	case client.Subnet:
 		_, err := fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\n", item.Id, item.Name, item.VpcId, item.CidrBlock, item.State)
@@ -206,7 +226,8 @@ func runVPC(ctx context.Context, api *client.ClientWithResponses, cfg resourceCo
 		var response *client.CreateVpcResponse
 		for attempt := 0; attempt < 3; attempt++ {
 			response, err = api.CreateVpcWithResponse(ctx, "default", &client.CreateVpcParams{IdempotencyKey: &key},
-				client.CreateVpcRequest{Name: options.reference, CidrBlock: options.cidr})
+				client.CreateVpcRequest{Name: options.reference, CidrBlock: options.cidr,
+					EnableDnsSupport: options.dnsSupport, EnableDnsHostnames: options.dnsHostnames})
 			if err == nil && response.StatusCode() != 502 && response.StatusCode() != 503 && response.StatusCode() != 504 {
 				break
 			}
@@ -247,10 +268,21 @@ func runVPC(ctx context.Context, api *client.ClientWithResponses, cfg resourceCo
 			return responseError("list VPCs", response)
 		}
 		return writeResource(stdout, *response.JSON200, options.output)
-	case "describe", "delete":
+	case "describe", "modify", "delete":
 		id, err := resolveVPC(ctx, api, options.reference)
 		if err != nil {
 			return err
+		}
+		if verb == "modify" {
+			response, err := api.ModifyVpcWithResponse(ctx, "default", id,
+				client.ModifyVpcRequest{EnableDnsSupport: options.dnsSupport, EnableDnsHostnames: options.dnsHostnames})
+			if err != nil {
+				return fmt.Errorf("modify VPC: %w", err)
+			}
+			if response.JSON200 == nil {
+				return responseError("modify VPC", response)
+			}
+			return writeResource(stdout, *response.JSON200, options.output)
 		}
 		if verb == "describe" {
 			response, err := api.GetVpcWithResponse(ctx, "default", id)

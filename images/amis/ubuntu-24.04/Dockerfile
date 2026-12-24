@@ -48,6 +48,9 @@ RUN systemctl mask \
 # it), so cloud-init keeps it. The ENI is configured by the createRuntime hook
 # before PID 1 starts, so cloud-init's network stage has nothing to do and
 # `netplan apply` would only fail.
+#
+# Without a mirror, cloud-init looks up names made of the Availability Zone,
+# which do not exist, and an offline learner waits seconds for each.
 COPY DataSourceNephos.py /usr/local/lib/python3.12/dist-packages/nephos_cloudinit/
 RUN printf '%s\n' \
     'datasource_pkg_list: [ nephos_cloudinit ]' \
@@ -59,6 +62,13 @@ RUN printf '%s\n' \
     '    max_wait: 3' \
     'preserve_hostname: true' \
     'network: {config: disabled}' \
+    'apt:' \
+    '  primary:' \
+    '    - {arches: [amd64], uri: "http://archive.ubuntu.com/ubuntu"}' \
+    '    - {arches: [default], uri: "http://ports.ubuntu.com/ubuntu-ports"}' \
+    '  security:' \
+    '    - {arches: [amd64], uri: "http://security.ubuntu.com/ubuntu"}' \
+    '    - {arches: [default], uri: "http://ports.ubuntu.com/ubuntu-ports"}' \
     > /etc/cloud/cloud.cfg.d/99-nephos.cfg \
     && python3 -c "\
 from cloudinit import sources, util;\
@@ -117,6 +127,11 @@ RUN rm -f /etc/ssh/ssh_host_* \
        > /etc/systemd/system/ssh.service.d/10-nephos-hostkeys.conf \
     && systemctl disable ssh.socket \
     && systemctl enable ssh.service
+
+# The VPC's DNS server, at the address that is the same in every VPC. Podman
+# writes no resolver file for a container without a network, so this one stays,
+# and so do a learner's edits to it.
+COPY resolv.conf /etc/resolv.conf
 
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]

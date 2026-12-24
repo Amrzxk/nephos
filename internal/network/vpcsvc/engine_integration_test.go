@@ -19,6 +19,7 @@ import (
 
 	"github.com/Amrzxk/nephos/internal/lifecycle"
 	"github.com/Amrzxk/nephos/internal/model"
+	"github.com/Amrzxk/nephos/internal/network/dns"
 	"github.com/Amrzxk/nephos/internal/network/imds"
 	"github.com/Amrzxk/nephos/internal/network/netns"
 	"github.com/Amrzxk/nephos/internal/network/topology"
@@ -34,6 +35,10 @@ func (m *mapSource) MetadataByAddress(_ context.Context, vpcID string, address n
 	defer m.mu.Unlock()
 	metadata, found := m.instances[vpcID+"/"+address.String()]
 	return metadata, found, nil
+}
+
+func (m *mapSource) GetVPC(_ context.Context, _, id string) (model.VPC, error) {
+	return model.VPC{ID: id, CIDRBlock: netip.MustParsePrefix("10.0.0.0/16"), EnableDNSSupport: true, EnableDNSHostnames: true}, nil
 }
 
 func (m *mapSource) UserData(context.Context, string) ([]byte, error) {
@@ -69,7 +74,7 @@ func newRealWorld(t *testing.T) realWorld {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return realWorld{ctx, New(ctx, topology.New(), metadata), source, registry}
+	return realWorld{ctx, New(ctx, topology.New(), metadata, dns.New(source)), source, registry}
 }
 
 func randomIndex(t *testing.T) int64 {
@@ -83,9 +88,14 @@ func randomIndex(t *testing.T) int64 {
 
 func (w realWorld) vpc(t *testing.T) (model.VPC, model.Subnet) {
 	t.Helper()
+	return w.vpcWithSubnet(t, "10.0.1.0/24")
+}
+
+func (w realWorld) vpcWithSubnet(t *testing.T, cidr string) (model.VPC, model.Subnet) {
+	t.Helper()
 	index := randomIndex(t)
 	vpc := model.VPC{ID: fmt.Sprintf("vpc-%017x", index), WorkspaceID: "default", ShortIndex: index, CIDRBlock: netip.MustParsePrefix("10.0.0.0/16")}
-	subnet := model.Subnet{ID: fmt.Sprintf("subnet-%017x", index), WorkspaceID: "default", VPCID: vpc.ID, CIDRBlock: netip.MustParsePrefix("10.0.1.0/24")}
+	subnet := model.Subnet{ID: fmt.Sprintf("subnet-%017x", index), WorkspaceID: "default", VPCID: vpc.ID, CIDRBlock: netip.MustParsePrefix(cidr)}
 	if err := w.engine.EnsureVPC(w.ctx, vpc, []model.Subnet{subnet}); err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +134,8 @@ func mustCommand(t *testing.T, args ...string) string {
 	return out
 }
 
-// instance launches a container with an ENI at 10.0.1.4 and returns its PID.
+// instance launches a container with an ENI at the subnet's first free
+// address, as IPAM would, and returns its PID.
 func (w realWorld) instance(t *testing.T, vpc model.VPC, subnet model.Subnet) (string, model.ENI) {
 	t.Helper()
 	index := randomIndex(t)
@@ -146,7 +157,7 @@ func (w realWorld) instance(t *testing.T, vpc model.VPC, subnet model.Subnet) (s
 		t.Fatal(err)
 	}
 	eni := model.ENI{ID: fmt.Sprintf("eni-%017x", index), WorkspaceID: "default", InstanceID: name, SubnetID: subnet.ID, ShortIndex: index,
-		PrivateIP: netip.MustParseAddr("10.0.1.4"), MACAddress: fmt.Sprintf("02:00:%02x:%02x:%02x:%02x", byte(index>>24), byte(index>>16), byte(index>>8), byte(index))}
+		PrivateIP: subnet.CIDRBlock.Addr().Next().Next().Next().Next(), MACAddress: fmt.Sprintf("02:00:%02x:%02x:%02x:%02x", byte(index>>24), byte(index>>16), byte(index>>8), byte(index))}
 	if err := errors.Join(w.engine.EnsureENI(w.ctx, vpc, subnet, eni, target), target.Close()); err != nil {
 		t.Fatal(err)
 	}
@@ -222,12 +233,14 @@ func TestTokenStaysWithinItsHopLimit(t *testing.T) {
 	}
 }
 
-// answers asks from the router itself, which is no instance: 404 proves that
-// the service is listening in the namespace that carries the name now.
+// answers asks from the router itself, which is no instance: a 404 and a name
+// that does not exist prove that both services are listening in the namespace
+// that carries the name now.
 func answers(t *testing.T, name string) bool {
 	t.Helper()
 	out, err := command(t, "ip", "netns", "exec", name, "curl", "-sS", "-m", "5", "-o", "/dev/null", "-w", "%{http_code}", metadataURL+"/")
-	return err == nil && out == "404"
+	return err == nil && out == "404" &&
+		lookup(t, []string{"ip", "netns", "exec", name}, "udp", "169.254.169.253", "ip-10-0-1-9.local-1.compute.internal.") == "no such host"
 }
 
 func TestServiceFollowsItsNamespace(t *testing.T) {

@@ -57,7 +57,9 @@ func (tx *Tx) AllocateIndex(ctx context.Context, kind, resourceID string) (int64
 func (tx *Tx) InsertVPC(ctx context.Context, vpc model.VPC, now int64) error {
 	if err := tx.q.InsertVPC(ctx, sqlc.InsertVPCParams{
 		ID: vpc.ID, WorkspaceID: vpc.WorkspaceID, ShortIndex: vpc.ShortIndex,
-		Name: vpc.Name, CidrBlock: vpc.CIDRBlock.String(), CreatedAt: now, UpdatedAt: now,
+		Name: vpc.Name, CidrBlock: vpc.CIDRBlock.String(),
+		EnableDnsSupport: boolInt(vpc.EnableDNSSupport), EnableDnsHostnames: boolInt(vpc.EnableDNSHostnames),
+		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		return fmt.Errorf("insert VPC %s: %w", vpc.ID, err)
 	}
@@ -205,6 +207,19 @@ func (tx *Tx) MarkVPCDeleting(ctx context.Context, workspaceID, id string, now i
 	return tx.GetVPC(ctx, workspaceID, id)
 }
 
+// UpdateVPCDNS changes a VPC's DNS attributes and returns the snapshot. The
+// generation stays, because the resolver reads them for every query and
+// nothing is left to reconcile.
+func (tx *Tx) UpdateVPCDNS(ctx context.Context, vpc model.VPC, now int64) (model.VPC, error) {
+	if err := tx.q.UpdateVPCDNS(ctx, sqlc.UpdateVPCDNSParams{
+		EnableDnsSupport: boolInt(vpc.EnableDNSSupport), EnableDnsHostnames: boolInt(vpc.EnableDNSHostnames),
+		UpdatedAt: now, ID: vpc.ID, WorkspaceID: vpc.WorkspaceID,
+	}); err != nil {
+		return model.VPC{}, fmt.Errorf("update DNS attributes of VPC %s: %w", vpc.ID, err)
+	}
+	return tx.GetVPC(ctx, vpc.WorkspaceID, vpc.ID)
+}
+
 // MarkSubnetDeleting increments desired generation and returns the snapshot.
 func (tx *Tx) MarkSubnetDeleting(ctx context.Context, workspaceID, id string, now int64) (model.Subnet, error) {
 	if err := tx.q.MarkSubnetDeleting(ctx, sqlc.MarkSubnetDeletingParams{
@@ -262,6 +277,7 @@ func vpcFromRow(row sqlc.Vpc) (model.VPC, error) {
 	return model.VPC{
 		ID: row.ID, WorkspaceID: row.WorkspaceID, Name: row.Name, CIDRBlock: prefix,
 		ShortIndex: row.ShortIndex, State: model.State(row.State), StateReason: row.StateReason,
+		EnableDNSSupport: row.EnableDnsSupport != 0, EnableDNSHostnames: row.EnableDnsHostnames != 0,
 		DeletionRequested: row.DeletionRequested != 0,
 		Generation:        row.Generation, ObservedGeneration: row.ObservedGeneration,
 	}, nil

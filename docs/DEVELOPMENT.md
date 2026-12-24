@@ -203,6 +203,16 @@ commands use the locally stored token and never contact the Docker Engine.
 For `delete --wait -o json`, the output is the original API-accepted deletion
 object; the successful exit code confirms that the later GET returned 404.
 
+Instances resolve names through their VPC's DNS server. Private names such as
+`ip-10-0-1-4.local-1.compute.internal` need `enable_dns_hostnames`, which is
+off in a new VPC, as in AWS. Turn it on at creation or later; it applies to
+the next query:
+
+```bash
+bin/nephos vpc modify 'Lab East' --enable-dns-hostnames
+bin/nephos vpc modify 'Lab East' --enable-dns-hostnames=false
+```
+
 Key pairs hold the public half of an SSH key. `create` saves the private key
 to a new file only you can read; Nephos keeps no copy, so a lost file means
 deleting the key pair and creating it again. It refuses to overwrite a file,

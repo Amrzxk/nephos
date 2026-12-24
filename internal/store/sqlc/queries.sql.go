@@ -540,7 +540,7 @@ func (q *Queries) GetTerminatedInstance(ctx context.Context, arg GetTerminatedIn
 }
 
 const getVPC = `-- name: GetVPC :one
-SELECT id, workspace_id, short_index, name, cidr_block, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested FROM vpcs WHERE id = ? AND workspace_id = ?
+SELECT id, workspace_id, short_index, name, cidr_block, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, enable_dns_support, enable_dns_hostnames FROM vpcs WHERE id = ? AND workspace_id = ?
 `
 
 type GetVPCParams struct {
@@ -564,12 +564,14 @@ func (q *Queries) GetVPC(ctx context.Context, arg GetVPCParams) (Vpc, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletionRequested,
+		&i.EnableDnsSupport,
+		&i.EnableDnsHostnames,
 	)
 	return i, err
 }
 
 const getVPCByName = `-- name: GetVPCByName :one
-SELECT id, workspace_id, short_index, name, cidr_block, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested FROM vpcs WHERE workspace_id = ? AND name = ?
+SELECT id, workspace_id, short_index, name, cidr_block, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, enable_dns_support, enable_dns_hostnames FROM vpcs WHERE workspace_id = ? AND name = ?
 `
 
 type GetVPCByNameParams struct {
@@ -593,6 +595,8 @@ func (q *Queries) GetVPCByName(ctx context.Context, arg GetVPCByNameParams) (Vpc
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.DeletionRequested,
+		&i.EnableDnsSupport,
+		&i.EnableDnsHostnames,
 	)
 	return i, err
 }
@@ -836,18 +840,21 @@ func (q *Queries) InsertTerminatedInstance(ctx context.Context, arg InsertTermin
 
 const insertVPC = `-- name: InsertVPC :exec
 INSERT INTO vpcs (
-    id, workspace_id, short_index, name, cidr_block, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?)
+    id, workspace_id, short_index, name, cidr_block,
+    enable_dns_support, enable_dns_hostnames, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertVPCParams struct {
-	ID          string
-	WorkspaceID string
-	ShortIndex  int64
-	Name        string
-	CidrBlock   string
-	CreatedAt   int64
-	UpdatedAt   int64
+	ID                 string
+	WorkspaceID        string
+	ShortIndex         int64
+	Name               string
+	CidrBlock          string
+	EnableDnsSupport   int64
+	EnableDnsHostnames int64
+	CreatedAt          int64
+	UpdatedAt          int64
 }
 
 func (q *Queries) InsertVPC(ctx context.Context, arg InsertVPCParams) error {
@@ -857,6 +864,8 @@ func (q *Queries) InsertVPC(ctx context.Context, arg InsertVPCParams) error {
 		arg.ShortIndex,
 		arg.Name,
 		arg.CidrBlock,
+		arg.EnableDnsSupport,
+		arg.EnableDnsHostnames,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
@@ -1242,7 +1251,7 @@ func (q *Queries) ListTerminatedInstancePage(ctx context.Context, arg ListTermin
 }
 
 const listVPCPage = `-- name: ListVPCPage :many
-SELECT id, workspace_id, short_index, name, cidr_block, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested FROM vpcs
+SELECT id, workspace_id, short_index, name, cidr_block, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, enable_dns_support, enable_dns_hostnames FROM vpcs
 WHERE workspace_id = ? AND id > ?
 ORDER BY id
 LIMIT ?
@@ -1276,6 +1285,8 @@ func (q *Queries) ListVPCPage(ctx context.Context, arg ListVPCPageParams) ([]Vpc
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.DeletionRequested,
+			&i.EnableDnsSupport,
+			&i.EnableDnsHostnames,
 		); err != nil {
 			return nil, err
 		}
@@ -1558,6 +1569,30 @@ func (q *Queries) UpdateSubnetStatus(ctx context.Context, arg UpdateSubnetStatus
 		arg.State,
 		arg.StateReason,
 		arg.ObservedGeneration,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.WorkspaceID,
+	)
+	return err
+}
+
+const updateVPCDNS = `-- name: UpdateVPCDNS :exec
+UPDATE vpcs SET enable_dns_support = ?, enable_dns_hostnames = ?, updated_at = ?
+WHERE id = ? AND workspace_id = ? AND deletion_requested = 0
+`
+
+type UpdateVPCDNSParams struct {
+	EnableDnsSupport   int64
+	EnableDnsHostnames int64
+	UpdatedAt          int64
+	ID                 string
+	WorkspaceID        string
+}
+
+func (q *Queries) UpdateVPCDNS(ctx context.Context, arg UpdateVPCDNSParams) error {
+	_, err := q.db.ExecContext(ctx, updateVPCDNS,
+		arg.EnableDnsSupport,
+		arg.EnableDnsHostnames,
 		arg.UpdatedAt,
 		arg.ID,
 		arg.WorkspaceID,

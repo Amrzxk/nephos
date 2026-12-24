@@ -18,7 +18,7 @@ func startServer(lifetime context.Context, t *testing.T, handler http.Handler, i
 	if err != nil {
 		t.Fatal(err)
 	}
-	return serve(lifetime, "imds:vpc-a", listener, 7, handler, itself), listener
+	return serve(lifetime, "services:vpc-a", 7, []part{newHTTPPart(listener, handler)}, itself), listener
 }
 
 // Deleting a VPC, resetting and shutting down all rely on this: once stop

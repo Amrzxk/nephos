@@ -13,6 +13,17 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
 
 ### Added
 
+- **M2 — VPC DNS (slice 2C).** Every VPC has a DNS resolver at 169.254.169.253
+  and at its range plus two. Instances use it by default, and it needs no
+  internet gateway. `ip-10-0-1-4.local-1.compute.internal` and its reverse
+  resolve inside the VPC once `enable_dns_hostnames` is on; it is off by
+  default, as in AWS. `vpc create --enable-dns-hostnames` and the new
+  `vpc modify` (API `PATCH /vpcs/{id}`) set it and `enable_dns_support`, and a
+  change applies to the next query. Other names go to the appliance's own
+  resolvers, except names of private machines, which never leave it. An
+  instance's `/etc/hosts` no longer lists the container host. Instances
+  launched before this slice keep an empty `/etc/resolv.conf`.
+  `tests/dns-smoke.sh` proves this end to end.
 - **M2 — instance metadata, user data and SSH (slice 2B-3).** Every VPC serves
   EC2's metadata service at 169.254.169.254, with IMDSv1 and IMDSv2.
   `instance run --user-data` (text or `file://`, at most 16 KiB; API
@@ -270,6 +281,20 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
 
 ### Fixed
 
+- **M2 — an instance keeps its SSH host keys.** An instance that was booting
+  while the appliance stopped could lose the metadata service, take itself for
+  a new instance and replace its host keys. cloud-init now trusts the identity
+  on the instance's own disk after the first boot. Instances launched from an
+  older AMI keep the old behavior.
+- **M2 — blocking the metadata address no longer isolates an instance.** The
+  VPC router sent ARP requests from whichever of its addresses came first,
+  often 169.254.169.254. An instance with an `unreachable` or `blackhole` route
+  for that address ignored them and lost all inbound traffic. The router now
+  asks as a subnet gateway.
+- **M2 — terminating an instance on a busy machine no longer shows a passing
+  failure.** The kernel removes a deleted container's network interface in the
+  background; when it won that race, the instance was marked `failed` with "no
+  such device" until the retry.
 - **M1 — reconcilers no longer stop the daemon on transient errors.** A
   SQLite busy timeout or failed query is retried with backoff for that one
   resource, and the rest of the sweep continues. Only broken invariants stop

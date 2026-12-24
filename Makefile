@@ -218,6 +218,7 @@ E2E_SCRIPTS := \
 	tests/ami-smoke.sh \
 	tests/key-pair-smoke.sh \
 	tests/cloud-init-smoke.sh \
+	tests/dns-smoke.sh \
 	tests/reset-smoke.sh \
 	tests/m1-e2e.sh
 

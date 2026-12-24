@@ -15,6 +15,17 @@ class DataSourceNephos(DataSourceEc2.DataSourceEc2):
     def _get_cloud_name(self):
         return DataSourceEc2.CloudNames.AWS
 
+    def check_instance_id(self, sys_cfg):
+        """Trust the identity cached on the root filesystem.
+
+        A root belongs to one instance for life. Without this, cloud-init asks
+        the metadata service again on every boot, and a boot that finds it
+        closed, because the appliance is stopping, would make a "new" instance:
+        other SSH host keys, and per-instance modules run again. An AMI created
+        from an instance (M12) must not contain /var/lib/cloud/instance.
+        """
+        return True
+
 
 def get_datasource_list(depends):
     needs = (sources.DEP_FILESYSTEM, sources.DEP_NETWORK)

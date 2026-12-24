@@ -1,7 +1,8 @@
 -- name: InsertVPC :exec
 INSERT INTO vpcs (
-    id, workspace_id, short_index, name, cidr_block, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?);
+    id, workspace_id, short_index, name, cidr_block,
+    enable_dns_support, enable_dns_hostnames, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetVPC :one
 SELECT * FROM vpcs WHERE id = ? AND workspace_id = ?;
@@ -19,6 +20,10 @@ LIMIT ?;
 UPDATE vpcs
 SET state = ?, state_reason = ?, observed_generation = ?, updated_at = ?
 WHERE id = ? AND workspace_id = ?;
+
+-- name: UpdateVPCDNS :exec
+UPDATE vpcs SET enable_dns_support = ?, enable_dns_hostnames = ?, updated_at = ?
+WHERE id = ? AND workspace_id = ? AND deletion_requested = 0;
 
 -- name: DeleteVPC :exec
 DELETE FROM vpcs WHERE id = ? AND workspace_id = ?;

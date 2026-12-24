@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"maps"
 	"math/big"
 	"net"
 	"net/netip"
@@ -60,19 +61,26 @@ func gatewayAddresses(t *testing.T, name string) []string {
 		if err != nil {
 			return err
 		}
-		service := false
+		services := make(map[string]string)
 		for _, addr := range addrs {
-			switch {
-			case addr.Label == "nxr0:gw":
+			switch addr.Label {
+			case "nxr0:gw":
+				if addr.Scope != int(netlink.SCOPE_UNIVERSE) {
+					return fmt.Errorf("gateway %s has scope %d", addr.String(), addr.Scope)
+				}
 				got = append(got, addr.IPNet.String())
-			case addr.Label == "nxr0:svc" && addr.IPNet.String() == "169.254.169.254/32" && !service:
-				service = true
+			case "nxr0:svc", "nxr0:dns":
+				if addr.Scope != int(netlink.SCOPE_LINK) {
+					return fmt.Errorf("the router could send ARP requests from service address %s: scope %d", addr.String(), addr.Scope)
+				}
+				services[addr.IPNet.String()] = addr.Label
 			default:
 				return fmt.Errorf("unexpected unmanaged router address %s with label %q", addr.String(), addr.Label)
 			}
 		}
-		if !service {
-			return fmt.Errorf("the router lacks the metadata service address")
+		// Every VPC in these tests is 10.0.0.0/16.
+		if want := map[string]string{"169.254.169.254/32": "nxr0:svc", "169.254.169.253/32": "nxr0:svc", "10.0.0.2/32": "nxr0:dns"}; !maps.Equal(services, want) {
+			return fmt.Errorf("service addresses are %v, want %v", services, want)
 		}
 		return nil
 	})

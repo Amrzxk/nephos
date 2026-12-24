@@ -20,17 +20,26 @@ const (
 
 // VPC is a desired/observed network resource snapshot from SQLite.
 type VPC struct {
-	ID                 string
-	WorkspaceID        string
-	Name               string
-	CIDRBlock          netip.Prefix
-	ShortIndex         int64
+	ID          string
+	WorkspaceID string
+	Name        string
+	CIDRBlock   netip.Prefix
+	ShortIndex  int64
+	// EnableDNSSupport and EnableDNSHostnames are read by the VPC's resolver
+	// for every query, so changing them needs no reconcile. Private names
+	// resolve only while both are true.
+	EnableDNSSupport   bool
+	EnableDNSHostnames bool
 	State              State
 	StateReason        string
 	DeletionRequested  bool
 	Generation         int64
 	ObservedGeneration int64
 }
+
+// ResolverAddress is the VPC range plus two, where AWS puts the DNS server.
+// IPAM reserves it in every subnet.
+func (v *VPC) ResolverAddress() netip.Addr { return v.CIDRBlock.Masked().Addr().Next().Next() }
 
 // Subnet is a logical range whose gateway belongs to its VPC namespace.
 type Subnet struct {

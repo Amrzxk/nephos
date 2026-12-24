@@ -138,9 +138,10 @@ Risks whose mitigation lands in **M0–M8** must be mitigated before v0.1.0 (see
 - **Risk:** Docker Desktop's VM networking, corporate VPNs with a lower MTU, or odd resolver setups cause SSH sessions that hang after connecting, stalled `apt`, and failed name resolution.
 - **Mitigation:**
   - Uplink MTU detection and TCP MSS clamping at the edge; configurable MTU and upstream DNS.
+  - VPC DNS (M2) reads the appliance's resolvers for each query, so a VPN that changes them is followed, tries two for 2 s each, and then answers SERVFAIL instead of hanging. Private names never depend on them.
   - `nephos doctor` runs connectivity and MTU checks against `echo.nephos.test` and the real internet.
   - A troubleshooting guide.
-- **Milestone:** M3, M8.
+- **Milestone:** M2 (DNS), M3, M8.
 - **Early warning:** "SSH hangs" or "apt hangs" issues.
 
 ### T7. Image size, pull time, and offline use
@@ -269,7 +270,8 @@ Risks whose mitigation lands in **M0–M8** must be mitigated before v0.1.0 (see
 - **Mitigation:**
   - `userns=auto` is mandatory, and the reconciler verifies the UID mapping of every instance.
   - Default capabilities and seccomp; no devices; no Podman socket; metadata exposes no secrets.
-  - The metadata service (M2) is the one nephosd listener that instances can reach. It serves an instance only its own data, chosen by VPC and source address; it is read-only, takes no request body, and limits headers (8 KiB), time and connections (32 per source address), so one instance cannot occupy the control plane's database connection. IMDSv2 tokens are bound to one instance and to the running nephosd process.
+  - The metadata and DNS services (M2) are the only nephosd listeners that instances can reach. The metadata service serves an instance only its own data, chosen by VPC and source address; it is read-only, takes no request body, and limits headers (8 KiB), time and connections (32 per source address), so one instance cannot occupy the control plane's database connection. IMDSv2 tokens are bound to one instance and to the running nephosd process.
+  - The DNS service answers private names only for the VPC that the query came from, accepts only replies that match its own random query ID and question, and bounds queries per instance and per VPC, so one instance cannot silence it for others. It forwards public names to the appliance's resolvers, as AWS does without an internet gateway, so an instance can send data out through DNS queries even in a VPC without internet access; `enable_dns_support=false` closes that path. Names of private machines are never forwarded, and queried names are not logged.
   - Automated security tests assert that an instance can't see appliance processes, mounts, or other instances.
 - **Milestone:** M0 (SP1), M2, M8.
 - **Early warning:** failing security tests; container runtime CVEs.

@@ -342,7 +342,13 @@ type CreateSubnetRequestAvailabilityZone string
 type CreateVpcRequest struct {
 	// CidrBlock Example: 10.0.0.0/16
 	CidrBlock string `json:"cidr_block"`
-	Name      string `json:"name"`
+
+	// EnableDnsHostnames Whether private DNS names of instances resolve, which also needs enable_dns_support; false when omitted
+	EnableDnsHostnames *bool `json:"enable_dns_hostnames,omitempty"`
+
+	// EnableDnsSupport Whether the VPC's DNS resolver answers; true when omitted
+	EnableDnsSupport *bool  `json:"enable_dns_support,omitempty"`
+	Name             string `json:"name"`
 }
 
 // CreatedKeyPair defines model for CreatedKeyPair.
@@ -495,6 +501,13 @@ type MetadataOptionsRequestHttpEndpoint string
 // MetadataOptionsRequestHttpTokens optional when omitted. required refuses IMDSv1 requests with 401.
 type MetadataOptionsRequestHttpTokens string
 
+// ModifyVpcRequest defines model for ModifyVpcRequest.
+type ModifyVpcRequest struct {
+	// EnableDnsHostnames Can only be enabled while enable_dns_support is true
+	EnableDnsHostnames *bool `json:"enable_dns_hostnames,omitempty"`
+	EnableDnsSupport   *bool `json:"enable_dns_support,omitempty"`
+}
+
 // ResetError defines model for ResetError.
 type ResetError struct {
 	Code      string     `json:"code"`
@@ -566,6 +579,8 @@ type VersionResponse struct {
 // Vpc defines model for Vpc.
 type Vpc struct {
 	CidrBlock          string   `json:"cidr_block"`
+	EnableDnsHostnames bool     `json:"enable_dns_hostnames"`
+	EnableDnsSupport   bool     `json:"enable_dns_support"`
 	Generation         int64    `json:"generation"`
 	Id                 string   `json:"id"`
 	Name               string   `json:"name"`
@@ -699,6 +714,9 @@ type CreateSubnetJSONRequestBody = CreateSubnetRequest
 // CreateVpcJSONRequestBody defines body for CreateVpc for application/json ContentType.
 type CreateVpcJSONRequestBody = CreateVpcRequest
 
+// ModifyVpcJSONRequestBody defines body for ModifyVpc for application/json ContentType.
+type ModifyVpcJSONRequestBody = ModifyVpcRequest
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
@@ -785,6 +803,9 @@ type ServerInterface interface {
 
 	// (GET /v1/workspaces/{workspace}/vpcs/{id})
 	GetVpc(w http.ResponseWriter, r *http.Request, workspace Workspace, id ResourceID)
+
+	// (PATCH /v1/workspaces/{workspace}/vpcs/{id})
+	ModifyVpc(w http.ResponseWriter, r *http.Request, workspace Workspace, id ResourceID)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -1898,6 +1919,41 @@ func (siw *ServerInterfaceWrapper) GetVpc(w http.ResponseWriter, r *http.Request
 	handler.ServeHTTP(w, r)
 }
 
+// ModifyVpc operation middleware
+func (siw *ServerInterfaceWrapper) ModifyVpc(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace" -------------
+	var workspace Workspace
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace", r.PathValue("workspace"), &workspace, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ModifyVpc(w, r, workspace, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -2024,6 +2080,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/workspaces/{workspace}/vpcs", wrapper.CreateVpc)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/workspaces/{workspace}/vpcs/{id}", wrapper.DeleteVpc)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/workspaces/{workspace}/vpcs/{id}", wrapper.GetVpc)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/v1/workspaces/{workspace}/vpcs/{id}", wrapper.ModifyVpc)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/workspaces/{workspace}/subnets", wrapper.ListSubnets)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/workspaces/{workspace}/subnets", wrapper.CreateSubnet)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/workspaces/{workspace}/subnets/{id}", wrapper.DeleteSubnet)
