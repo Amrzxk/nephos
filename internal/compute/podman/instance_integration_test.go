@@ -290,6 +290,11 @@ func TestInstanceTaskLimit(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("install test helper: %d %s", code, errout)
 	}
+	// Start returns once PID 1 runs, which is before systemd accepts requests.
+	waitSystemd := "n=0; until systemctl show --property=Version >/dev/null 2>&1; do n=$((n+1)); [ $n -lt 300 ] || exit 1; sleep 0.1; done"
+	if _, errout, code := realCommand(ctx, t, c, id, []string{"/bin/sh", "-c", waitSystemd}, nil, false); code != 0 {
+		t.Fatalf("systemd did not accept requests within 30 s: %d %s", code, errout)
+	}
 	// systemd's default init.scope limit is 15% of the aggregate limit (76).
 	// A test-owned scope removes that stricter per-unit limit, not the
 	// container's pids.max=512, so the aggregate boundary is exercised.
