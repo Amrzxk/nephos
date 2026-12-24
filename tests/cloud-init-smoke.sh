@@ -154,15 +154,19 @@ on web cloud-init status --wait >/dev/null </dev/null || fail "cloud-init after 
 ssh_web "ubuntu@$web_ip" true || fail "ssh after a restart: $(tail -5 "$test_home/console.stderr")"
 passed "user data runs only on the first boot; metadata and SSH work after stop, start and an appliance restart"
 
+# Both ends are hundredths of a second since the kernel booted: containers
+# share that clock, and unlike the time of day it cannot jump, as it does in
+# WSL2. It starts with the instance's PID 1, so the ENI setup counts too.
 times=()
 for n in 1 2 3 4 5; do
     boot="$(cli instance run "boot-$n" --subnet a --key-name me -o json)"
     # The probe starts before the instance does. Each attempt is short,
     # because a packet sent before the ENI exists is dropped without an answer.
-    connected="$(on client timeout 30 bash -c "until timeout 0.2 bash -c ': </dev/tcp/$(field "$boot" private_ip)/22' 2>/dev/null; do sleep 0.02; done; date +%s%N" </dev/null)" ||
+    connected="$(on client timeout 30 bash -c "until timeout 0.2 bash -c ': </dev/tcp/$(field "$boot" private_ip)/22' 2>/dev/null; do sleep 0.02; done; cut -d' ' -f1 /proc/uptime" </dev/null)" ||
         fail "sshd on boot-$n was unreachable for 30 s"
-    started="$(docker exec nephos podman inspect --format '{{.State.StartedAt.UnixNano}}' "$(field "$boot" id)")"
-    times+=("$(((connected - started) / 1000000))")
+    pid="$(docker exec nephos podman inspect --format '{{.State.Pid}}' "$(field "$boot" id)")"
+    started="$(docker exec nephos cut -d' ' -f22 "/proc/$pid/stat")"
+    times+=("$(((${connected/./} - started) * 10))")
     cli instance terminate "boot-$n" --wait >/dev/null
 done
 median="$(printf '%s\n' "${times[@]}" | sort -n | sed -n 3p)"
