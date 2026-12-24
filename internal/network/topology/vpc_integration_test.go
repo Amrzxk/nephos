@@ -65,8 +65,14 @@ func gatewayAddresses(t *testing.T, name string) []string {
 		for _, addr := range addrs {
 			switch addr.Label {
 			case "nxr0:gw":
+				if addr.Scope != int(netlink.SCOPE_UNIVERSE) {
+					return fmt.Errorf("gateway %s has scope %d", addr.String(), addr.Scope)
+				}
 				got = append(got, addr.IPNet.String())
 			case "nxr0:svc", "nxr0:dns":
+				if addr.Scope != int(netlink.SCOPE_LINK) {
+					return fmt.Errorf("the router could send ARP requests from service address %s: scope %d", addr.String(), addr.Scope)
+				}
 				services[addr.IPNet.String()] = addr.Label
 			default:
 				return fmt.Errorf("unexpected unmanaged router address %s with label %q", addr.String(), addr.Label)

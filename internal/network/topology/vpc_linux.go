@@ -255,7 +255,14 @@ func reconcileRouterAddresses(handle *netlink.Handle, resolver netip.Addr, gatew
 			continue
 		}
 		ipNet := &net.IPNet{IP: net.IP(addr.AsSlice()), Mask: net.CIDRMask(32, 32)}
-		if err := handle.AddrAdd(link, &netlink.Addr{IPNet: ipNet, Label: label}); err != nil {
+		// The kernel sends ARP requests to instances from the router's first
+		// global address. As a service address, that would cut off an instance
+		// that blocks the service with a route, so only gateways are global.
+		scope := unix.RT_SCOPE_LINK
+		if label == gatewayLabel {
+			scope = unix.RT_SCOPE_UNIVERSE
+		}
+		if err := handle.AddrAdd(link, &netlink.Addr{IPNet: ipNet, Label: label, Scope: scope}); err != nil {
 			return fmt.Errorf("add router address %s: %w", addr, err)
 		}
 	}
