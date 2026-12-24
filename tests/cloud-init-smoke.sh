@@ -121,6 +121,28 @@ cli instance run dark --subnet a --http-endpoint disabled --wait >/dev/null
 cli instance terminate dark --wait >/dev/null
 passed "tokens work, IMDSv1 gets 401 when they are required, and a disabled service answers 403"
 
+# A later boot while the metadata service is unreachable, as when the
+# appliance stops at that moment. web must remain the same instance: were it
+# new to cloud-init, SSH clients would see another host key.
+on web sh -c 'cat >/etc/systemd/system/no-metadata.service && systemctl enable no-metadata' >/dev/null <<'UNIT'
+[Unit]
+DefaultDependencies=no
+Before=cloud-init-local.service
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/ip route add unreachable 169.254.169.254
+[Install]
+WantedBy=cloud-init-local.service
+UNIT
+cli instance stop web --wait >/dev/null
+cli instance start web --wait >/dev/null
+on web cloud-init status --wait >/dev/null </dev/null || fail "cloud-init without metadata on a later boot"
+if on web curl -sS -m 5 "$metadata/" >/dev/null </dev/null; then fail "web still reaches the metadata service"; fi
+[ "$(on web cat /var/lib/cloud/data/instance-id </dev/null)" = "$(field "$web" id)" ] || fail "cloud-init took web for another instance"
+ssh_web "ubuntu@$web_ip" true || fail "ssh after a boot without metadata: $(tail -5 "$test_home/console.stderr")"
+on web systemctl disable no-metadata >/dev/null </dev/null
+passed "an instance keeps its identity and SSH host keys when a later boot finds no metadata service"
+
 cli instance stop web --wait >/dev/null
 cli instance start web --wait >/dev/null
 cli down >/dev/null

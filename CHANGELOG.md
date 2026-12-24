@@ -281,6 +281,16 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
 
 ### Fixed
 
+- **M2 — an instance keeps its SSH host keys.** An instance that was booting
+  while the appliance stopped could lose the metadata service, take itself for
+  a new instance and replace its host keys. cloud-init now trusts the identity
+  on the instance's own disk after the first boot. Instances launched from an
+  older AMI keep the old behavior.
+- **M2 — blocking the metadata address no longer isolates an instance.** The
+  VPC router sent ARP requests from whichever of its addresses came first,
+  often 169.254.169.254. An instance with an `unreachable` or `blackhole` route
+  for that address ignored them and lost all inbound traffic. The router now
+  asks as a subnet gateway.
 - **M1 — reconcilers no longer stop the daemon on transient errors.** A
   SQLite busy timeout or failed query is retried with backoff for that one
   resource, and the rest of the sweep continues. Only broken invariants stop
