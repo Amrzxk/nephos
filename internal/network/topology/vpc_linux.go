@@ -23,6 +23,7 @@ const (
 	routerLinkName = "nxr0"
 	gatewayLabel   = "nxr0:gw"
 	serviceLabel   = "nxr0:svc"
+	resolverLabel  = "nxr0:dns"
 	localPriority  = 100
 	dropPriority   = 32000
 	mainRouteTable = 254
@@ -65,7 +66,7 @@ func (e *Engine) EnsureVPC(ctx context.Context, vpc model.VPC, subnets []model.S
 		if err := setNamespaceSysctl("net/ipv4/conf/nxr0/send_redirects", "0"); err != nil {
 			return err
 		}
-		if err := reconcileRouterAddresses(handle, gateways); err != nil {
+		if err := reconcileRouterAddresses(handle, vpc.ResolverAddress(), gateways); err != nil {
 			return fmt.Errorf("VPC %s router addresses: %w", vpc.ID, err)
 		}
 		if err := ensurePolicyRules(handle, vpc.CIDRBlock); err != nil {
@@ -195,24 +196,27 @@ func setNamespaceSysctl(key, value string) error {
 }
 
 // ownedRouterAddress reports whether a router address is one Nephos adds: a
-// labeled subnet gateway, or the metadata service's address with its own label.
+// labeled subnet gateway, the VPC range's own resolver address, or one of the
+// two link-local service addresses that every VPC has.
 func ownedRouterAddress(address netlink.Addr) bool {
 	bits, size := address.Mask.Size()
 	if bits != 32 || size != 32 {
 		return false
 	}
+	service := address.IP.Equal(net.IP(model.MetadataAddress.AsSlice())) || address.IP.Equal(net.IP(model.ResolverAddress.AsSlice()))
 	switch address.Label {
-	case gatewayLabel:
-		return !address.IP.Equal(net.IP(model.MetadataAddress.AsSlice()))
+	case gatewayLabel, resolverLabel:
+		return !service
 	case serviceLabel:
-		return address.IP.Equal(net.IP(model.MetadataAddress.AsSlice()))
+		return service
 	}
 	return false
 }
 
 // reconcileRouterAddresses gives the router its subnet gateways and the
-// metadata service's address, and removes the gateways of deleted subnets.
-func reconcileRouterAddresses(handle *netlink.Handle, gateways []netip.Addr) error {
+// addresses of the VPC's metadata and DNS services, and removes the gateways
+// of deleted subnets.
+func reconcileRouterAddresses(handle *netlink.Handle, resolver netip.Addr, gateways []netip.Addr) error {
 	link, err := handle.LinkByName(routerLinkName)
 	if err != nil {
 		return fmt.Errorf("find router dummy: %w", err)
@@ -221,7 +225,7 @@ func reconcileRouterAddresses(handle *netlink.Handle, gateways []netip.Addr) err
 	if err != nil {
 		return fmt.Errorf("list router addresses: %w", err)
 	}
-	desired := map[netip.Addr]string{model.MetadataAddress: serviceLabel}
+	desired := map[netip.Addr]string{model.MetadataAddress: serviceLabel, model.ResolverAddress: serviceLabel, resolver: resolverLabel}
 	for _, gateway := range gateways {
 		desired[gateway] = gatewayLabel
 	}

@@ -80,6 +80,7 @@ func required(w http.ResponseWriter, fields ...string) bool {
 
 func vpcResponse(vpc model.VPC) generated.Vpc {
 	return generated.Vpc{Id: vpc.ID, Name: vpc.Name, CidrBlock: vpc.CIDRBlock.String(),
+		EnableDnsSupport: vpc.EnableDNSSupport, EnableDnsHostnames: vpc.EnableDNSHostnames,
 		State: generated.VpcState(vpc.State), StateReason: vpc.StateReason,
 		Generation: vpc.Generation, ObservedGeneration: vpc.ObservedGeneration}
 }
@@ -103,12 +104,29 @@ func (s *server) CreateVpc(w http.ResponseWriter, r *http.Request, workspace gen
 	if params.IdempotencyKey != nil {
 		key = *params.IdempotencyKey
 	}
-	vpc, err := s.resources.CreateVPC(r.Context(), service.CreateVPCInput{Name: body.Name, CIDRBlock: body.CidrBlock}, key)
+	vpc, err := s.resources.CreateVPC(r.Context(), service.CreateVPCInput{Name: body.Name, CIDRBlock: body.CidrBlock,
+		DNS: service.VPCDNSInput{EnableDNSSupport: body.EnableDnsSupport, EnableDNSHostnames: body.EnableDnsHostnames}}, key)
 	if err != nil {
 		writeServiceError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, vpcResponse(vpc))
+}
+
+func (s *server) ModifyVpc(w http.ResponseWriter, r *http.Request, workspace generated.Workspace, id generated.ResourceID) {
+	if !checkWorkspace(w, workspace) || !s.checkResources(w) {
+		return
+	}
+	var body generated.ModifyVpcRequest
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	vpc, err := s.resources.ModifyVPC(r.Context(), id, service.VPCDNSInput{EnableDNSSupport: body.EnableDnsSupport, EnableDNSHostnames: body.EnableDnsHostnames})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, vpcResponse(vpc))
 }
 
 func (s *server) ListVpcs(w http.ResponseWriter, r *http.Request, workspace generated.Workspace, params generated.ListVpcsParams) {

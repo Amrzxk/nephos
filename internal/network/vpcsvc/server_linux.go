@@ -3,54 +3,52 @@ package vpcsvc
 import (
 	"context"
 	"log/slog"
-	"net"
-	"net/http"
 	"sync"
-	"time"
 
 	"github.com/Amrzxk/nephos/internal/lifecycle"
-	"github.com/Amrzxk/nephos/internal/network/imds"
 )
 
-// server is one VPC's listener with everything that uses it.
+// part serves one socket. run returns only once the socket is closed and
+// every request has returned; close makes it return.
+type part interface {
+	run(ctx context.Context) error
+	close()
+}
+
+// server is one VPC's sockets with everything that uses them. They live and
+// end together, so a VPC never offers half of its services.
 type server struct {
 	inode  uint64
 	cancel context.CancelFunc
 	done   chan struct{}
 }
 
-// serve runs handler on listener until lifetime ends or stop is called. The
-// registry keeps the reference until the socket is closed and every request
-// has returned, so neither the leak checker nor shutdown can miss it.
-// stoppedItself runs only when serving ends for another reason.
-func serve(lifetime context.Context, identity string, listener net.Listener, inode uint64, handler http.Handler, stoppedItself func()) *server {
+// serve runs parts until lifetime ends, stop is called, or one of them ends.
+// The registry keeps the reference until all have returned, so neither the
+// leak checker nor shutdown can miss one. stoppedItself runs only when
+// serving ends for a reason of its own.
+func serve(lifetime context.Context, identity string, inode uint64, parts []part, stoppedItself func()) *server {
 	ctx, cancel := context.WithCancel(lifetime)
 	s := &server{inode: inode, cancel: cancel, done: make(chan struct{})}
 	release := func() {}
 	if registry := lifecycle.ContextRegistry(lifetime); registry != nil {
 		release = registry.Track("default", "vpc-service", identity, cancel)
 	}
-	requests := &requestGroup{handler: handler}
-	// The callers are learners' instances: bound what one can hold open.
-	httpServer := &http.Server{
-		Handler:           requests,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       5 * time.Second,
-		WriteTimeout:      10 * time.Second,
-		IdleTimeout:       30 * time.Second,
-		MaxHeaderBytes:    8 << 10,
-		BaseContext:       func(net.Listener) context.Context { return ctx },
-		ConnContext:       imds.WithConn,
-		ErrorLog:          slog.NewLogLogger(slog.Default().Handler(), slog.LevelDebug),
+	ended := make(chan error, len(parts))
+	var running sync.WaitGroup
+	for _, p := range parts {
+		running.Go(func() { ended <- p.run(ctx) })
 	}
+	context.AfterFunc(ctx, func() {
+		for _, p := range parts {
+			p.close()
+		}
+	})
 	go func() {
-		stopClosing := context.AfterFunc(ctx, func() { _ = httpServer.Close() })
-		err := httpServer.Serve(newLimitedListener(listener, maxConnectionsPerSource))
+		err := <-ended
 		itself := ctx.Err() == nil
 		cancel()
-		stopClosing()
-		_ = httpServer.Close()
-		requests.drain()
+		running.Wait()
 		release()
 		close(s.done)
 		if itself {
@@ -70,7 +68,7 @@ func (s *server) serving() bool {
 	}
 }
 
-// stop returns once the socket is closed and no request is running.
+// stop returns once every socket is closed and no request is running.
 func (s *server) stop(ctx context.Context) error {
 	s.cancel()
 	select {
@@ -81,26 +79,26 @@ func (s *server) stop(ctx context.Context) error {
 	}
 }
 
-// requestGroup joins running requests: http.Server.Close does not wait for
+// requestGroup joins running requests: closing a socket does not wait for
 // them, and they use the store.
 type requestGroup struct {
-	handler http.Handler
 	mu      sync.Mutex
 	closed  bool
 	running sync.WaitGroup
 }
 
-func (g *requestGroup) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+// enter reports whether the request may run; if so, leave must follow.
+func (g *requestGroup) enter() bool {
 	g.mu.Lock()
+	defer g.mu.Unlock()
 	if g.closed {
-		g.mu.Unlock()
-		return
+		return false
 	}
 	g.running.Add(1)
-	g.mu.Unlock()
-	defer g.running.Done()
-	g.handler.ServeHTTP(w, r)
+	return true
 }
+
+func (g *requestGroup) leave() { g.running.Done() }
 
 func (g *requestGroup) drain() {
 	g.mu.Lock()

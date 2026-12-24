@@ -149,6 +149,8 @@ type Vpc struct {
 	CreatedAt          int64
 	UpdatedAt          int64
 	DeletionRequested  int64
+	EnableDnsSupport   int64
+	EnableDnsHostnames int64
 }
 
 type Workspace struct {

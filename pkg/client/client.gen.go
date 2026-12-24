@@ -343,7 +343,13 @@ type CreateSubnetRequestAvailabilityZone string
 type CreateVpcRequest struct {
 	// CidrBlock Example: 10.0.0.0/16
 	CidrBlock string `json:"cidr_block"`
-	Name      string `json:"name"`
+
+	// EnableDnsHostnames Whether private DNS names of instances resolve, which also needs enable_dns_support; false when omitted
+	EnableDnsHostnames *bool `json:"enable_dns_hostnames,omitempty"`
+
+	// EnableDnsSupport Whether the VPC's DNS resolver answers; true when omitted
+	EnableDnsSupport *bool  `json:"enable_dns_support,omitempty"`
+	Name             string `json:"name"`
 }
 
 // CreatedKeyPair defines model for CreatedKeyPair.
@@ -496,6 +502,13 @@ type MetadataOptionsRequestHttpEndpoint string
 // MetadataOptionsRequestHttpTokens optional when omitted. required refuses IMDSv1 requests with 401.
 type MetadataOptionsRequestHttpTokens string
 
+// ModifyVpcRequest defines model for ModifyVpcRequest.
+type ModifyVpcRequest struct {
+	// EnableDnsHostnames Can only be enabled while enable_dns_support is true
+	EnableDnsHostnames *bool `json:"enable_dns_hostnames,omitempty"`
+	EnableDnsSupport   *bool `json:"enable_dns_support,omitempty"`
+}
+
 // ResetError defines model for ResetError.
 type ResetError struct {
 	Code      string     `json:"code"`
@@ -567,6 +580,8 @@ type VersionResponse struct {
 // Vpc defines model for Vpc.
 type Vpc struct {
 	CidrBlock          string   `json:"cidr_block"`
+	EnableDnsHostnames bool     `json:"enable_dns_hostnames"`
+	EnableDnsSupport   bool     `json:"enable_dns_support"`
 	Generation         int64    `json:"generation"`
 	Id                 string   `json:"id"`
 	Name               string   `json:"name"`
@@ -699,6 +714,9 @@ type CreateSubnetJSONRequestBody = CreateSubnetRequest
 
 // CreateVpcJSONRequestBody defines body for CreateVpc for application/json ContentType.
 type CreateVpcJSONRequestBody = CreateVpcRequest
+
+// ModifyVpcJSONRequestBody defines body for ModifyVpc for application/json ContentType.
+type ModifyVpcJSONRequestBody = ModifyVpcRequest
 
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -906,6 +924,18 @@ type ClientInterface interface {
 
 	// GetVpc performs a GET /v1/workspaces/{workspace}/vpcs/{id} (the `GetVpc` operationId) request.
 	GetVpc(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ModifyVpcWithBody performs a PATCH /v1/workspaces/{workspace}/vpcs/{id} (the `ModifyVpc` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Changes the DNS attributes, effective with the next DNS query. Omitted attributes keep their value; at least one is required.
+	ModifyVpcWithBody(ctx context.Context, workspace Workspace, id ResourceID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ModifyVpc performs a PATCH /v1/workspaces/{workspace}/vpcs/{id} (the `ModifyVpc` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Changes the DNS attributes, effective with the next DNS query. Omitted attributes keep their value; at least one is required.
+	ModifyVpc(ctx context.Context, workspace Workspace, id ResourceID, body ModifyVpcJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // GetEvents performs a GET /v1/events (the `GetEvents` operationId) request.
@@ -1361,6 +1391,38 @@ func (c *Client) DeleteVpc(ctx context.Context, workspace Workspace, id Resource
 // GetVpc performs a GET /v1/workspaces/{workspace}/vpcs/{id} (the `GetVpc` operationId) request.
 func (c *Client) GetVpc(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetVpcRequest(c.Server, workspace, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ModifyVpcWithBody performs a PATCH /v1/workspaces/{workspace}/vpcs/{id} (the `ModifyVpc` operationId) request,
+// with any type of body and a specified content type.
+//
+// Changes the DNS attributes, effective with the next DNS query. Omitted attributes keep their value; at least one is required.
+func (c *Client) ModifyVpcWithBody(ctx context.Context, workspace Workspace, id ResourceID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewModifyVpcRequestWithBody(c.Server, workspace, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ModifyVpc performs a PATCH /v1/workspaces/{workspace}/vpcs/{id} (the `ModifyVpc` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Changes the DNS attributes, effective with the next DNS query. Omitted attributes keep their value; at least one is required.
+func (c *Client) ModifyVpc(ctx context.Context, workspace Workspace, id ResourceID, body ModifyVpcJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewModifyVpcRequest(c.Server, workspace, id, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2762,6 +2824,60 @@ func NewGetVpcRequest(server string, workspace Workspace, id ResourceID) (*http.
 	return req, nil
 }
 
+// NewModifyVpcRequest calls the generic ModifyVpc builder with application/json body
+func NewModifyVpcRequest(server string, workspace Workspace, id ResourceID, body ModifyVpcJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewModifyVpcRequestWithBody(server, workspace, id, "application/json", bodyReader)
+}
+
+// NewModifyVpcRequestWithBody constructs an http.Request for the ModifyVpc method, with any body, and a specified content type
+func NewModifyVpcRequestWithBody(server string, workspace Workspace, id ResourceID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "workspace", workspace, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/v1/workspaces/" + pathParam0 + "/vpcs/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -2994,6 +3110,20 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetVpcWithResponse(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*GetVpcResponse, error)
+
+	// ModifyVpcWithBodyWithResponse performs a PATCH /v1/workspaces/{workspace}/vpcs/{id} (the `ModifyVpc` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Changes the DNS attributes, effective with the next DNS query. Omitted attributes keep their value; at least one is required.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ModifyVpcWithBodyWithResponse(ctx context.Context, workspace Workspace, id ResourceID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ModifyVpcResponse, error)
+
+	// ModifyVpcWithResponse performs a PATCH /v1/workspaces/{workspace}/vpcs/{id} (the `ModifyVpc` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Changes the DNS attributes, effective with the next DNS query. Omitted attributes keep their value; at least one is required.
+	ModifyVpcWithResponse(ctx context.Context, workspace Workspace, id ResourceID, body ModifyVpcJSONRequestBody, reqEditors ...RequestEditorFn) (*ModifyVpcResponse, error)
 }
 
 type GetEventsResponse struct {
@@ -4928,6 +5058,75 @@ func (r GetVpcResponse) ContentType() string {
 	return ""
 }
 
+type ModifyVpcResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Vpc
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ModifyVpcResponse) GetJSON200() *Vpc {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ModifyVpcResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ModifyVpcResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ModifyVpcResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ModifyVpcResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r ModifyVpcResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ModifyVpcResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ModifyVpcResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ModifyVpcResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // GetEventsWithResponse performs a GET /v1/events (the `GetEvents` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -5313,6 +5512,32 @@ func (c *ClientWithResponses) GetVpcWithResponse(ctx context.Context, workspace 
 		return nil, err
 	}
 	return ParseGetVpcResponse(rsp)
+}
+
+// ModifyVpcWithBodyWithResponse performs a PATCH /v1/workspaces/{workspace}/vpcs/{id} (the `ModifyVpc` operationId) request,
+// with any type of body and a specified content type.
+//
+// Changes the DNS attributes, effective with the next DNS query. Omitted attributes keep their value; at least one is required.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ModifyVpcWithBodyWithResponse(ctx context.Context, workspace Workspace, id ResourceID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ModifyVpcResponse, error) {
+	rsp, err := c.ModifyVpcWithBody(ctx, workspace, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseModifyVpcResponse(rsp)
+}
+
+// ModifyVpcWithResponse performs a PATCH /v1/workspaces/{workspace}/vpcs/{id} (the `ModifyVpc` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Changes the DNS attributes, effective with the next DNS query. Omitted attributes keep their value; at least one is required.
+func (c *ClientWithResponses) ModifyVpcWithResponse(ctx context.Context, workspace Workspace, id ResourceID, body ModifyVpcJSONRequestBody, reqEditors ...RequestEditorFn) (*ModifyVpcResponse, error) {
+	rsp, err := c.ModifyVpc(ctx, workspace, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseModifyVpcResponse(rsp)
 }
 
 // ParseGetEventsResponse parses an HTTP response from a GetEventsWithResponse call
@@ -6791,6 +7016,60 @@ func ParseGetVpcResponse(rsp *http.Response) (*GetVpcResponse, error) {
 	}
 
 	response := &GetVpcResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Vpc
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseModifyVpcResponse parses an HTTP response from a ModifyVpcWithResponse call
+func ParseModifyVpcResponse(rsp *http.Response) (*ModifyVpcResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ModifyVpcResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}

@@ -13,6 +13,17 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
 
 ### Added
 
+- **M2 — VPC DNS (slice 2C).** Every VPC has a DNS resolver at 169.254.169.253
+  and at its range plus two. Instances use it by default, and it needs no
+  internet gateway. `ip-10-0-1-4.local-1.compute.internal` and its reverse
+  resolve inside the VPC once `enable_dns_hostnames` is on; it is off by
+  default, as in AWS. `vpc create --enable-dns-hostnames` and the new
+  `vpc modify` (API `PATCH /vpcs/{id}`) set it and `enable_dns_support`, and a
+  change applies to the next query. Other names go to the appliance's own
+  resolvers, except names of private machines, which never leave it. An
+  instance's `/etc/hosts` no longer lists the container host. Instances
+  launched before this slice keep an empty `/etc/resolv.conf`.
+  `tests/dns-smoke.sh` proves this end to end.
 - **M2 — instance metadata, user data and SSH (slice 2B-3).** Every VPC serves
   EC2's metadata service at 169.254.169.254, with IMDSv1 and IMDSv2.
   `instance run --user-data` (text or `file://`, at most 16 KiB; API

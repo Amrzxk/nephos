@@ -110,6 +110,33 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+    patch:
+      operationId: modifyVpc
+      description: >-
+        Changes the DNS attributes, effective with the next DNS query. Omitted attributes keep their value; at least one is required.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModifyVpcRequest'
+      responses:
+        '200':
+          description: VPC with its new attributes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vpc'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
     delete:
       operationId: deleteVpc
       security:
@@ -800,6 +827,23 @@ components:
         cidr_block:
           type: string
           example: 10.0.0.0/16
+        enable_dns_support:
+          type: boolean
+          description: Whether the VPC's DNS resolver answers; true when omitted
+        enable_dns_hostnames:
+          type: boolean
+          description: >-
+            Whether private DNS names of instances resolve, which also needs
+            enable_dns_support; false when omitted
+    ModifyVpcRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        enable_dns_support:
+          type: boolean
+        enable_dns_hostnames:
+          type: boolean
+          description: Can only be enabled while enable_dns_support is true
     CreateSubnetRequest:
       type: object
       additionalProperties: false
@@ -820,11 +864,13 @@ components:
     Vpc:
       type: object
       additionalProperties: false
-      required: [id, name, cidr_block, state, state_reason, generation, observed_generation]
+      required: [id, name, cidr_block, enable_dns_support, enable_dns_hostnames, state, state_reason, generation, observed_generation]
       properties:
         id: {type: string}
         name: {type: string}
         cidr_block: {type: string}
+        enable_dns_support: {type: boolean}
+        enable_dns_hostnames: {type: boolean}
         state:
           type: string
           enum: [pending, available, deleting, failed]

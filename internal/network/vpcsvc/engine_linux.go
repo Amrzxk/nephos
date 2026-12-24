@@ -1,6 +1,6 @@
-// Package vpcsvc runs the services that a VPC's router offers its instances,
-// starting with the instance metadata service. Their sockets live inside the
-// VPC's namespace, so they open after it converges and close before it goes.
+// Package vpcsvc runs the services that a VPC's router offers its instances:
+// instance metadata and DNS. Their sockets live inside the VPC's namespace, so
+// they open after it converges and close before it goes.
 package vpcsvc
 
 import (
@@ -11,12 +11,16 @@ import (
 	"sync"
 
 	"github.com/Amrzxk/nephos/internal/model"
+	"github.com/Amrzxk/nephos/internal/network/dns"
 	"github.com/Amrzxk/nephos/internal/network/imds"
 	"github.com/Amrzxk/nephos/internal/network/netns"
 	"github.com/Amrzxk/nephos/internal/network/topology"
 )
 
-const metadataPort = 80
+const (
+	metadataPort = 80
+	dnsPort      = 53
+)
 
 // Topology is the network engine that owns the namespaces.
 type Topology interface {
@@ -29,24 +33,25 @@ type Topology interface {
 	CollectOrphans(context.Context, []model.VPC, []model.Subnet, []model.ENI) error
 }
 
-// Engine is a Topology whose VPCs also serve metadata. A VPC converges only
-// when its service is listening, and instances start only in converged VPCs,
-// so cloud-init can never miss the service and quietly do nothing.
+// Engine is a Topology whose VPCs also serve metadata and DNS. A VPC converges
+// only when its services are listening, and instances start only in converged
+// VPCs, so cloud-init can never miss them and quietly do nothing.
 type Engine struct {
 	Topology
 	// lifetime outlives every reconcile: it is the daemon's, and carries the
 	// registry that the leak checker and shutdown read.
 	lifetime context.Context
 	metadata *imds.Service
+	dns      *dns.Service
 	stopped  func(vpcID string)
 
 	mu      sync.Mutex
 	servers map[string]*server // by VPC ID
 }
 
-// New adds metadata services to a topology engine.
-func New(lifetime context.Context, engine Topology, metadata *imds.Service) *Engine {
-	return &Engine{Topology: engine, lifetime: lifetime, metadata: metadata, servers: make(map[string]*server)}
+// New adds metadata and DNS services to a topology engine.
+func New(lifetime context.Context, engine Topology, metadata *imds.Service, resolvers *dns.Service) *Engine {
+	return &Engine{Topology: engine, lifetime: lifetime, metadata: metadata, dns: resolvers, servers: make(map[string]*server)}
 }
 
 // OnStopped registers a callback for a service that stops by itself, so that
@@ -54,7 +59,7 @@ func New(lifetime context.Context, engine Topology, metadata *imds.Service) *Eng
 // and must not block.
 func (e *Engine) OnStopped(fn func(vpcID string)) { e.stopped = fn }
 
-// EnsureVPC converges the namespace, then its metadata service.
+// EnsureVPC converges the namespace, then its services.
 func (e *Engine) EnsureVPC(ctx context.Context, vpc model.VPC, subnets []model.Subnet) error {
 	if err := e.Topology.EnsureVPC(ctx, vpc, subnets); err != nil {
 		return err
@@ -71,7 +76,7 @@ func (e *Engine) EnsureVPC(ctx context.Context, vpc model.VPC, subnets []model.S
 	defer e.mu.Unlock()
 	if current := e.servers[vpc.ID]; current != nil {
 		// A namespace deleted by hand is recreated with another inode, while
-		// the old socket would go on listening where nobody can reach it.
+		// the old sockets would go on listening where nobody can reach them.
 		if current.inode == inode && current.serving() {
 			return nil
 		}
@@ -79,11 +84,12 @@ func (e *Engine) EnsureVPC(ctx context.Context, vpc model.VPC, subnets []model.S
 			return err
 		}
 	}
-	listener, inode, err := netns.Listen(ctx, name, netip.AddrPortFrom(model.MetadataAddress, metadataPort))
+	resolvers := []netip.AddrPort{netip.AddrPortFrom(model.ResolverAddress, dnsPort), netip.AddrPortFrom(vpc.ResolverAddress(), dnsPort)}
+	sockets, err := netns.Listen(ctx, name, append([]netip.AddrPort{netip.AddrPortFrom(model.MetadataAddress, metadataPort)}, resolvers...), resolvers)
 	if err != nil {
-		return fmt.Errorf("start the metadata service of VPC %s: %w", vpc.ID, err)
+		return fmt.Errorf("start the services of VPC %s: %w", vpc.ID, err)
 	}
-	e.servers[vpc.ID] = serve(e.lifetime, "imds:"+vpc.ID, listener, inode, e.metadata.Handler(vpc.ID), func() {
+	e.servers[vpc.ID] = serve(e.lifetime, "services:"+vpc.ID, sockets.Inode, e.parts(&vpc, sockets), func() {
 		if e.stopped != nil {
 			e.stopped(vpc.ID)
 		}
@@ -91,7 +97,22 @@ func (e *Engine) EnsureVPC(ctx context.Context, vpc model.VPC, subnets []model.S
 	return nil
 }
 
-// DeleteVPC stops the service first: its socket would keep the namespace
+// parts gives each socket its protocol. The first TCP socket is the metadata
+// service's; the others, and all UDP sockets, are the resolver's.
+func (e *Engine) parts(vpc *model.VPC, sockets *netns.Sockets) []part {
+	resolver := e.dns.Resolver(vpc.WorkspaceID, vpc.ID)
+	parts := []part{newHTTPPart(sockets.TCP[0], e.metadata.Handler(vpc.ID))}
+	for _, listener := range sockets.TCP[1:] {
+		parts = append(parts, newTCPPart(listener, resolver))
+	}
+	limit := newSourceLimit(maxDNSQueriesPerSource, maxDNSQueriesPerVPC)
+	for _, conn := range sockets.UDP {
+		parts = append(parts, &udpPart{conn: conn, resolver: resolver, limit: limit})
+	}
+	return parts
+}
+
+// DeleteVPC stops the services first: their sockets would keep the namespace
 // alive after the name is gone.
 func (e *Engine) DeleteVPC(ctx context.Context, vpc model.VPC) error {
 	e.mu.Lock()
@@ -129,7 +150,7 @@ func (e *Engine) stopLocked(ctx context.Context, vpcID string) error {
 		return nil
 	}
 	if err := current.stop(ctx); err != nil {
-		return fmt.Errorf("stop the metadata service of VPC %s: %w", vpcID, err)
+		return fmt.Errorf("stop the services of VPC %s: %w", vpcID, err)
 	}
 	delete(e.servers, vpcID)
 	return nil

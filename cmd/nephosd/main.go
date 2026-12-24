@@ -27,6 +27,7 @@ import (
 	"github.com/Amrzxk/nephos/internal/leakcheck"
 	"github.com/Amrzxk/nephos/internal/lifecycle"
 	"github.com/Amrzxk/nephos/internal/model"
+	"github.com/Amrzxk/nephos/internal/network/dns"
 	"github.com/Amrzxk/nephos/internal/network/imds"
 	"github.com/Amrzxk/nephos/internal/network/topology"
 	"github.com/Amrzxk/nephos/internal/network/vpcsvc"
@@ -154,7 +155,7 @@ func serve(ctx context.Context, ln net.Listener, tokenPath, dbPath, hookPath str
 		if err != nil {
 			return err
 		}
-		services = vpcsvc.New(lifetime, network, metadata)
+		services = vpcsvc.New(lifetime, network, metadata, dns.New(s))
 		network = services
 	}
 	mutationFailure := make(chan error, 1)

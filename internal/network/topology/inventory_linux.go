@@ -83,7 +83,7 @@ func observeNamespace(ctx context.Context, h *netlink.Handle, name string, resul
 			switch addr.Label {
 			case gatewayLabel:
 				result.Findings = append(result.Findings, Finding{"gateway", identity + "/" + addr.String(), "marked gateway remains"})
-			case serviceLabel:
+			case serviceLabel, resolverLabel:
 				result.Findings = append(result.Findings, Finding{"service-address", identity + "/" + addr.String(), "marked service address remains"})
 			}
 		}

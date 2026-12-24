@@ -100,9 +100,9 @@ Nephos IMDS.
      records for addresses in the VPC.
    - Everything else is forwarded to the appliance's resolver, so it works without an
      internet gateway, as in AWS.
-   - It honors `enable_dns_support` and `enable_dns_hostnames`. The VPC gets those two
-     attributes, both defaulting to true.
-   - Library: `github.com/miekg/dns` (BSD-3). No cgo.
+   - It honors `enable_dns_support` (default true) and `enable_dns_hostnames` (default
+     false, as in AWS). Private names need both. `nephos vpc modify` changes them later.
+   - Library: `golang.org/x/net/dns/dnsmessage`. No cgo.
 9. **console-output** returns the most recent 64 KiB of the instance console, as in EC2.
    (Corrected on 2026-12-20 after a spike: Podman logs were empty, because systemd
    points PID 1's stdio at `/dev/null` and a container without a TTY has no
@@ -130,6 +130,12 @@ ships as three PRs: 2B-1 (the AMI, the `amis` table, `ami` on run and the
 hostname), 2B-2 (key pairs) and 2B-3 (IMDS, user data and cloud-init end to
 end). The maintainer chose `http_tokens` default `optional` and the flag
 `--key-name`.
+
+2C was reviewed on 2026-12-24 before implementation
+([review](2026-12-24-m2-2c-dns-plan-review.md)): instances got no resolver
+file at all, their hosts file named the container host, the planned library is
+being retired, and some names must never leave the appliance. The maintainer
+chose `enable_dns_hostnames` default `false`.
 
 Order: 2A → 2B → 2C → 2D. 2B carries the most risk, and its parts, such as the AMI
 and cloud-init, were already de-risked by SP4.
