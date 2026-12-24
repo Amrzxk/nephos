@@ -295,6 +295,12 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
   failure.** The kernel removes a deleted container's network interface in the
   background; when it won that race, the instance was marked `failed` with "no
   such device" until the retry.
+- **M1 — closing a console session no longer reports a changed supervisor.**
+  Under load, 1–2% of closes looked at the session's helper process just as it
+  exited or became the OCI runtime, and failed with "supervisor changed
+  identity while pinning", sometimes before the session was removed. An unclear
+  look is now repeated within the same 2-second limit; a process that stays
+  unclear is still an error.
 - **M1 — reconcilers no longer stop the daemon on transient errors.** A
   SQLite busy timeout or failed query is retried with backoff for that one
   resource, and the rest of the sweep continues. Only broken invariants stop

@@ -120,3 +120,27 @@ func TestExecSupervisorInspectionFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestScanRepeatsUntilSettled(t *testing.T) {
+	changing := errors.New("supervisor changed identity while pinning")
+	for name, tc := range map[string]struct {
+		results []error // one per scan; the last one repeats
+		want    error
+	}{
+		"settles":          {[]error{changing, changing, nil}, nil},
+		"never gets clear": {[]error{changing}, changing},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+			defer cancel()
+			scans := 0
+			err := joinExecSupervisors(ctx, testReference, "test", func(context.Context, compute.Reference, string) ([]execSupervisor, error) {
+				scans++
+				return nil, tc.results[min(scans, len(tc.results))-1]
+			})
+			if !errors.Is(err, tc.want) || scans < len(tc.results) || (tc.want == nil) != (ctx.Err() == nil) {
+				t.Fatalf("err=%v after %d scans", err, scans)
+			}
+		})
+	}
+}

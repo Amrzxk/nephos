@@ -267,7 +267,7 @@ func (c *Client) removeExec(parent context.Context, ref compute.Reference, id st
 	// Pin before Podman discards the session metadata, including failed stream
 	// setup. These pins survive an executable transition and are not lost when
 	// the subsequent scan stops matching conmon.
-	pins, err := scanExecSupervisors(ctx, ref, id)
+	pins, err := settledScan(ctx, ref, id, scanExecSupervisors)
 	if err != nil {
 		return fmt.Errorf("pin exec supervisors: %w", err)
 	}
