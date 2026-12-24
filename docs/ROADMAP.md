@@ -223,13 +223,13 @@ nephos instance stop web --wait && nephos instance start web --wait   # same pri
 
 **Acceptance criteria:**
 
-- [ ] cloud-init runs user data and installs the key for the default user on first boot. Median boot-to-sshd time is under 5 s from a cached image.
-- [ ] SSH from one instance to another inside the VPC works with the key pair.
-- [ ] The IMDSv2 token flow works; with `http_tokens=required`, IMDSv1 requests receive 401.
-- [ ] Private DNS names resolve inside the VPC, without an internet gateway.
+- [x] cloud-init runs user data and installs the key for the default user on first boot. Median boot-to-sshd time is under 5 s from a cached image. Evidence: `tests/cloud-init-smoke.sh` (user data runs once, as root, on the first boot only; `ubuntu` accepts the key pair and nothing else; the median of five launches is 1.61 s from PID 1 to an open port 22) in [main CI run 51604727657](https://github.com/Amrzxk/nephos/actions/runs/51604727657).
+- [x] SSH from one instance to another inside the VPC works with the key pair. Evidence: `tests/cloud-init-smoke.sh` (SSH as `ubuntu` from an instance in another subnet, also after stop, start and an appliance restart) in [main CI run 51604727657](https://github.com/Amrzxk/nephos/actions/runs/51604727657).
+- [x] The IMDSv2 token flow works; with `http_tokens=required`, IMDSv1 requests receive 401. Evidence: `tests/cloud-init-smoke.sh` (requests with a token succeed, requests without one get 401 when tokens are required, and a disabled service answers 403) in [main CI run 51604727657](https://github.com/Amrzxk/nephos/actions/runs/51604727657).
+- [x] Private DNS names resolve inside the VPC, without an internet gateway. Evidence: `tests/dns-smoke.sh` (`curl` reaches a web server in another subnet by its private DNS name, and a VPC with the same addresses resolves only its own instances). As in AWS, the VPC needs `enable_dns_hostnames`, which is off by default in [main CI run 51604727657](https://github.com/Amrzxk/nephos/actions/runs/51604727657).
 - [x] Stop/start keeps the root filesystem and private IP; terminate deletes the container and releases the IP. Evidence: `tests/instance-lifecycle-smoke.sh` (a root-filesystem file, the ENI and the private IP survive stop/start and reboot, with real ICMP from another subnet before and after; terminating a stopped instance deletes its container and the next launch gets its IP) in [main CI run 50606177979](https://github.com/Amrzxk/nephos/actions/runs/50606177979).
 - [x] Memory limits hold: a process exceeding the `t3.nano` limit is killed inside the instance, and the appliance is unaffected. Evidence: `tests/instance-types-smoke.sh` (a 1.5 GiB allocation in a `t3.nano` raises `oom_kill` in the instance's cgroup; the instance, its console, nephosd and the appliance keep running with the same start time, restart count and PID) in [main CI run 50497537415](https://github.com/Amrzxk/nephos/actions/runs/50497537415).
-- [ ] The AMI builds reproducibly in CI and is referenced by digest.
+- [x] The AMI builds reproducibly in CI and is referenced by digest. Evidence: the job "The AMI builds reproducibly" (`make ami-check`: two builds without a cache give the same image ID) and `tests/ami-smoke.sh` (the `ami-` ID derives from the image digest, and instances run that image) in [main CI run 51604727657](https://github.com/Amrzxk/nephos/actions/runs/51604727657).
 
 **Effort:** 45–55 h
 
