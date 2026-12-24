@@ -204,6 +204,9 @@ jobs:
       - name: Check key pairs
         run: bash tests/key-pair-smoke.sh
 
+      - name: Check instance metadata, user data and SSH
+        run: bash tests/cloud-init-smoke.sh
+
       - name: Check soft reset, hard reset and purge
         run: bash tests/reset-smoke.sh
 

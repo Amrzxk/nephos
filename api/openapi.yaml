@@ -894,6 +894,47 @@ components:
             Name of the key pair whose public key the instance authorizes for
             its default user. The instance copies the key at launch. Without
             one, nobody can log in over SSH.
+        user_data:
+          type: string
+          description: >-
+            Text that the instance's metadata service serves and cloud-init
+            runs on first boot, at most 16 KiB. It is not returned by this API.
+            Mutually exclusive with user_data_base64.
+        user_data_base64:
+          type: string
+          description: >-
+            User data as base64, for content that is not text such as gzip. The
+            16 KiB limit applies before encoding.
+        metadata_options:
+          $ref: '#/components/schemas/MetadataOptionsRequest'
+    MetadataOptionsRequest:
+      type: object
+      additionalProperties: false
+      description: How the instance's metadata service (169.254.169.254) answers; omitted fields take the defaults
+      properties:
+        http_endpoint:
+          type: string
+          enum: [enabled, disabled]
+          description: enabled when omitted. A disabled endpoint answers 403.
+        http_tokens:
+          type: string
+          enum: [optional, required]
+          description: optional when omitted. required refuses IMDSv1 requests with 401.
+        http_put_response_hop_limit:
+          type: integer
+          minimum: 1
+          maximum: 64
+          description: >-
+            1 when omitted. IP hop limit of the response that carries an IMDSv2
+            token; at 1 the token cannot pass a router inside the instance.
+    MetadataOptions:
+      type: object
+      additionalProperties: false
+      required: [http_endpoint, http_tokens, http_put_response_hop_limit]
+      properties:
+        http_endpoint: {type: string, enum: [enabled, disabled]}
+        http_tokens: {type: string, enum: [optional, required]}
+        http_put_response_hop_limit: {type: integer}
     InstanceType:
       type: string
       description: >-
@@ -920,6 +961,10 @@ components:
           description: >-
             The key pair the instance launched with, even if that key pair has
             been deleted since; absent if it launched without one
+        metadata_options:
+          description: Absent once terminated
+          allOf:
+            - $ref: '#/components/schemas/MetadataOptions'
         private_ip: {type: string, description: Absent once terminated}
         eni_id: {type: string, description: Absent once terminated}
         instance_type:

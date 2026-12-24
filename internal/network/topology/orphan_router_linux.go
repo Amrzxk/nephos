@@ -56,8 +56,7 @@ func validateOrphanRouter(ctx context.Context, h *netlink.Handle, remove bool) e
 			return err
 		}
 		for _, address := range addresses {
-			bits, size := address.Mask.Size()
-			if address.Label != gatewayLabel || bits != 32 || size != 32 {
+			if !ownedRouterAddress(address) {
 				return fmt.Errorf("refusing foreign router address %s", address.String())
 			}
 		}

@@ -91,15 +91,14 @@ grep -q InvalidAMIID.NotFound "$test_home/nope.err" || fail "unknown AMI refusal
 passed "instances launch from the AMI by image ID, by default and by ID; unknown AMIs are refused"
 
 [ "$(on web hostname)" = "ip-$(jq -r .private_ip <<<"$web" | tr . -)" ] || fail "web hostname is $(on web hostname)"
-# cloud-init needs the IMDS of slice 2B-3 to find user data; here it must be
-# enabled despite the container (ds-identify) and finish without errors.
-on web cloud-init status --wait >/dev/null || true
-# Exit code 2 means "done with warnings": falling back to DataSourceNone warns
-# until 2B-3 serves metadata. The text below is what is checked.
-status="$(on web cloud-init status --long || true)"
+# cloud-init must be enabled despite the container (ds-identify) and finish
+# without errors or warnings; exit code 2 would mean "done with warnings".
+# tests/cloud-init-smoke.sh checks what it does with the metadata.
+on web cloud-init status --wait >/dev/null || fail "cloud-init on web: $(on web cloud-init status --long || true)"
+status="$(on web cloud-init status --long)"
 grep -q '^status: done' <<<"$status" || fail "cloud-init did not finish: $status"
 grep -q '^boot_status_code: enabled' <<<"$status" || fail "cloud-init is not enabled in the container: $status"
-grep -q '^errors: \[\]' <<<"$status" || fail "cloud-init reported errors: $status"
+grep -q '^errors: \[\]' <<<"$status" && grep -q '^recoverable_errors: {}' <<<"$status" || fail "cloud-init reported errors: $status"
 passed "web is named for its IP and cloud-init runs enabled and error-free"
 
 wait_ssh() { for _ in $(seq 1 30); do [ "$(on "$1" systemctl is-active ssh)" = active ] && return 0; sleep 1; done; return 1; }

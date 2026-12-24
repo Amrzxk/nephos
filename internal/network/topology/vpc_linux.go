@@ -22,6 +22,7 @@ import (
 const (
 	routerLinkName = "nxr0"
 	gatewayLabel   = "nxr0:gw"
+	serviceLabel   = "nxr0:svc"
 	localPriority  = 100
 	dropPriority   = 32000
 	mainRouteTable = 254
@@ -64,8 +65,8 @@ func (e *Engine) EnsureVPC(ctx context.Context, vpc model.VPC, subnets []model.S
 		if err := setNamespaceSysctl("net/ipv4/conf/nxr0/send_redirects", "0"); err != nil {
 			return err
 		}
-		if err := reconcileGateways(handle, gateways); err != nil {
-			return fmt.Errorf("VPC %s gateways: %w", vpc.ID, err)
+		if err := reconcileRouterAddresses(handle, gateways); err != nil {
+			return fmt.Errorf("VPC %s router addresses: %w", vpc.ID, err)
 		}
 		if err := ensurePolicyRules(handle, vpc.CIDRBlock); err != nil {
 			return fmt.Errorf("VPC %s policy rules: %w", vpc.ID, err)
@@ -122,6 +123,9 @@ func desiredGateways(vpc model.VPC, subnets []model.Subnet) ([]netip.Addr, error
 	if !prefix.IsValid() || !prefix.Addr().Is4() || prefix.Masked() != prefix ||
 		prefix.Bits() < 16 || prefix.Bits() > 28 {
 		return nil, fmt.Errorf("VPC %s has invalid IPv4 CIDR %s", vpc.ID, prefix)
+	}
+	if prefix.Overlaps(model.LinkLocalRange) {
+		return nil, fmt.Errorf("VPC %s range %s overlaps %s, which holds the instance metadata service; create a VPC with another range", vpc.ID, prefix, model.LinkLocalRange)
 	}
 	gateways := make([]netip.Addr, 0, len(subnets))
 	seen := make([]netip.Prefix, 0, len(subnets))
@@ -190,7 +194,25 @@ func setNamespaceSysctl(key, value string) error {
 	return nil
 }
 
-func reconcileGateways(handle *netlink.Handle, desired []netip.Addr) error {
+// ownedRouterAddress reports whether a router address is one Nephos adds: a
+// labeled subnet gateway, or the metadata service's address with its own label.
+func ownedRouterAddress(address netlink.Addr) bool {
+	bits, size := address.Mask.Size()
+	if bits != 32 || size != 32 {
+		return false
+	}
+	switch address.Label {
+	case gatewayLabel:
+		return !address.IP.Equal(net.IP(model.MetadataAddress.AsSlice()))
+	case serviceLabel:
+		return address.IP.Equal(net.IP(model.MetadataAddress.AsSlice()))
+	}
+	return false
+}
+
+// reconcileRouterAddresses gives the router its subnet gateways and the
+// metadata service's address, and removes the gateways of deleted subnets.
+func reconcileRouterAddresses(handle *netlink.Handle, gateways []netip.Addr) error {
 	link, err := handle.LinkByName(routerLinkName)
 	if err != nil {
 		return fmt.Errorf("find router dummy: %w", err)
@@ -199,10 +221,11 @@ func reconcileGateways(handle *netlink.Handle, desired []netip.Addr) error {
 	if err != nil {
 		return fmt.Errorf("list router addresses: %w", err)
 	}
-	wanted := make(map[string]bool, len(desired))
-	for _, addr := range desired {
-		wanted[addr.String()] = false
+	desired := map[netip.Addr]string{model.MetadataAddress: serviceLabel}
+	for _, gateway := range gateways {
+		desired[gateway] = gatewayLabel
 	}
+	present := make(map[netip.Addr]bool, len(desired))
 	for i := range existing {
 		if existing[i].IPNet == nil {
 			continue
@@ -211,31 +234,25 @@ func reconcileGateways(handle *netlink.Handle, desired []netip.Addr) error {
 		if !ok {
 			return fmt.Errorf("router has unparsable IPv4 address %s", existing[i].String())
 		}
-		key := addr.Unmap().String()
-		if _, needed := wanted[key]; needed && existing[i].Label != gatewayLabel {
-			return fmt.Errorf("gateway address %s is owned by label %q", key, existing[i].Label)
+		addr = addr.Unmap()
+		if !ownedRouterAddress(existing[i]) {
+			return fmt.Errorf("unmanaged router address %s with label %q", existing[i].IPNet, existing[i].Label)
 		}
-		if existing[i].Label != gatewayLabel {
-			return fmt.Errorf("unmanaged router address %s with label %q", key, existing[i].Label)
-		}
-		if _, needed := wanted[key]; needed {
-			if ones, bits := existing[i].Mask.Size(); ones != 32 || bits != 32 {
-				return fmt.Errorf("gateway %s has unexpected prefix length %d", key, ones)
-			}
-			wanted[key] = true
+		if _, needed := desired[addr]; needed {
+			present[addr] = true
 			continue
 		}
 		if err := handle.AddrDel(link, &existing[i]); err != nil {
-			return fmt.Errorf("remove stale gateway %s: %w", key, err)
+			return fmt.Errorf("remove stale gateway %s: %w", addr, err)
 		}
 	}
-	for _, addr := range desired {
-		if wanted[addr.String()] {
+	for addr, label := range desired {
+		if present[addr] {
 			continue
 		}
 		ipNet := &net.IPNet{IP: net.IP(addr.AsSlice()), Mask: net.CIDRMask(32, 32)}
-		if err := handle.AddrAdd(link, &netlink.Addr{IPNet: ipNet, Label: gatewayLabel}); err != nil {
-			return fmt.Errorf("add gateway %s: %w", addr, err)
+		if err := handle.AddrAdd(link, &netlink.Addr{IPNet: ipNet, Label: label}); err != nil {
+			return fmt.Errorf("add router address %s: %w", addr, err)
 		}
 	}
 	return nil

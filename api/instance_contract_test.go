@@ -103,8 +103,13 @@ func TestInstanceContract(t *testing.T) {
 				}
 			}
 			if tc.name == "RunInstanceRequest" {
-				if len(schema.Properties) != 5 || len(schema.Required) != 2 {
-					t.Error("run request must be name and subnet_id plus optional instance_type, ami and key_name")
+				if len(schema.Properties) != 8 || len(schema.Required) != 2 {
+					t.Error("run request must be name and subnet_id plus optional instance_type, ami, key_name, user_data, user_data_base64 and metadata_options")
+				}
+				for _, field := range []string{"user_data", "user_data_base64", "metadata_options"} {
+					if schema.Properties[field] == nil {
+						t.Errorf("%s must be an optional run field (Terraform's aws_instance.%s)", field, field)
+					}
 				}
 				if schema.Properties["key_name"] == nil {
 					t.Error("key_name must be an optional run field (Terraform's aws_instance.key_name)")
@@ -118,6 +123,9 @@ func TestInstanceContract(t *testing.T) {
 				}
 			}
 			if tc.name == "Instance" {
+				if schema.Properties["user_data"] != nil || schema.Properties["user_data_base64"] != nil {
+					t.Error("an instance response must not return user data")
+				}
 				// A terminated instance has released these; they are optional.
 				for _, field := range []string{"subnet_id", "private_ip", "eni_id"} {
 					if schema.Properties[field] == nil || slices.Contains(schema.Required, field) {

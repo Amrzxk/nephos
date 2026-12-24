@@ -62,6 +62,10 @@ func (n *Network) CreateVPC(ctx context.Context, input CreateVPCInput, key strin
 	if err != nil {
 		return model.VPC{}, err
 	}
+	if Overlaps(cidr, model.LinkLocalRange) {
+		return model.VPC{}, &Error{Code: "InvalidVpc.Range", Status: 400,
+			Message: fmt.Sprintf("CIDR block %s overlaps %s, which is reserved for the instance metadata service", cidr, model.LinkLocalRange)}
+	}
 	if err := validateIdempotencyKey(key); err != nil {
 		return model.VPC{}, err
 	}

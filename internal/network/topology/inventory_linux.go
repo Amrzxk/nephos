@@ -80,8 +80,11 @@ func observeNamespace(ctx context.Context, h *netlink.Handle, name string, resul
 			return fmt.Errorf("inventory addresses on %s: %w", identity, err)
 		}
 		for _, addr := range addresses {
-			if addr.Label == gatewayLabel {
+			switch addr.Label {
+			case gatewayLabel:
 				result.Findings = append(result.Findings, Finding{"gateway", identity + "/" + addr.String(), "marked gateway remains"})
+			case serviceLabel:
+				result.Findings = append(result.Findings, Finding{"service-address", identity + "/" + addr.String(), "marked service address remains"})
 			}
 		}
 	}

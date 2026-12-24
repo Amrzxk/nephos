@@ -16,7 +16,12 @@ import (
 // RunInstanceInput is one run request. An empty InstanceType selects
 // model.DefaultInstanceType; an empty AMI (a name or ami- ID) selects the
 // newest model.DefaultAMIName. An empty KeyName launches without an SSH key.
-type RunInstanceInput struct{ Name, SubnetID, InstanceType, AMI, KeyName string }
+// Zero fields of MetadataOptions select the EC2 API's defaults.
+type RunInstanceInput struct {
+	Name, SubnetID, InstanceType, AMI, KeyName string
+	UserData                                   []byte
+	MetadataOptions                            model.MetadataOptions
+}
 
 // Capacity bounds what the appliance accepts (ARCHITECTURE §12). Zero
 // values disable the matching check, which only unit tests rely on.
@@ -100,6 +105,19 @@ func (s *Instances) Run(ctx context.Context, input RunInstanceInput, key string)
 	if input.KeyName != "" {
 		hashFields = append(hashFields, "key:"+input.KeyName)
 	}
+	options, err := resolveMetadataOptions(input.MetadataOptions)
+	if err != nil {
+		return model.Instance{}, err
+	}
+	if options != model.DefaultMetadataOptions() {
+		hashFields = append(hashFields, fmt.Sprintf("metadata:%s,%s,%d", options.HTTPEndpoint, options.HTTPTokens, options.HTTPPutResponseHopLimit))
+	}
+	if len(input.UserData) > model.MaxUserDataBytes {
+		return model.Instance{}, invalidParameter(fmt.Sprintf("user data is limited to %d bytes before base64 encoding", model.MaxUserDataBytes))
+	}
+	if len(input.UserData) > 0 {
+		hashFields = append(hashFields, fmt.Sprintf("user-data:%x", sha256.Sum256(input.UserData)))
+	}
 	hash, err := hashPayload(hashFields...)
 	if err != nil {
 		return model.Instance{}, err
@@ -176,9 +194,15 @@ func (s *Instances) Run(ctx context.Context, input RunInstanceInput, key string)
 			ShortIndex: eniIndex, PrivateIP: address, MACAddress: mac.String(), Generation: 1, State: model.StatePending}
 		result = model.Instance{ID: id, WorkspaceID: defaultWorkspace, SubnetID: subnet.ID, Name: name, ShortIndex: index,
 			InstanceType: spec.Name, AMIID: ami.ID, ImageID: ami.ImageID,
-			KeyName: keyPair.Name, PublicKey: keyPair.PublicKey, State: model.InstancePending, Generation: 1, ENI: eni}
+			KeyName: keyPair.Name, PublicKey: keyPair.PublicKey, MetadataOptions: options,
+			State: model.InstancePending, Generation: 1, ENI: eni}
 		if err := tx.InsertInstanceWithENI(ctx, result, eni, now); err != nil {
 			return err
+		}
+		if len(input.UserData) > 0 {
+			if err := tx.InsertUserData(ctx, id, input.UserData); err != nil {
+				return err
+			}
 		}
 		if err := tx.AppendEvent(ctx, store.Event{WorkspaceID: defaultWorkspace, ResourceType: "instance", ResourceID: id,
 			Action: "created", State: string(result.State), Generation: 1, CreatedAt: now.Unix()}); err != nil {

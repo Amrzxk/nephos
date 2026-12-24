@@ -147,6 +147,78 @@ func (e KeyType) Valid() bool {
 	}
 }
 
+// Defines values for MetadataOptionsHttpEndpoint.
+const (
+	MetadataOptionsHttpEndpointDisabled MetadataOptionsHttpEndpoint = "disabled"
+	MetadataOptionsHttpEndpointEnabled  MetadataOptionsHttpEndpoint = "enabled"
+)
+
+// Valid indicates whether the value is a known member of the MetadataOptionsHttpEndpoint enum.
+func (e MetadataOptionsHttpEndpoint) Valid() bool {
+	switch e {
+	case MetadataOptionsHttpEndpointDisabled:
+		return true
+	case MetadataOptionsHttpEndpointEnabled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MetadataOptionsHttpTokens.
+const (
+	MetadataOptionsHttpTokensOptional MetadataOptionsHttpTokens = "optional"
+	MetadataOptionsHttpTokensRequired MetadataOptionsHttpTokens = "required"
+)
+
+// Valid indicates whether the value is a known member of the MetadataOptionsHttpTokens enum.
+func (e MetadataOptionsHttpTokens) Valid() bool {
+	switch e {
+	case MetadataOptionsHttpTokensOptional:
+		return true
+	case MetadataOptionsHttpTokensRequired:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MetadataOptionsRequestHttpEndpoint.
+const (
+	MetadataOptionsRequestHttpEndpointDisabled MetadataOptionsRequestHttpEndpoint = "disabled"
+	MetadataOptionsRequestHttpEndpointEnabled  MetadataOptionsRequestHttpEndpoint = "enabled"
+)
+
+// Valid indicates whether the value is a known member of the MetadataOptionsRequestHttpEndpoint enum.
+func (e MetadataOptionsRequestHttpEndpoint) Valid() bool {
+	switch e {
+	case MetadataOptionsRequestHttpEndpointDisabled:
+		return true
+	case MetadataOptionsRequestHttpEndpointEnabled:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MetadataOptionsRequestHttpTokens.
+const (
+	MetadataOptionsRequestHttpTokensOptional MetadataOptionsRequestHttpTokens = "optional"
+	MetadataOptionsRequestHttpTokensRequired MetadataOptionsRequestHttpTokens = "required"
+)
+
+// Valid indicates whether the value is a known member of the MetadataOptionsRequestHttpTokens enum.
+func (e MetadataOptionsRequestHttpTokens) Valid() bool {
+	switch e {
+	case MetadataOptionsRequestHttpTokensOptional:
+		return true
+	case MetadataOptionsRequestHttpTokensRequired:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SubnetAvailabilityZone.
 const (
 	SubnetAvailabilityZoneLocal1a SubnetAvailabilityZone = "local-1a"
@@ -322,9 +394,12 @@ type Instance struct {
 	InstanceType InstanceType `json:"instance_type"`
 
 	// KeyName The key pair the instance launched with, even if that key pair has been deleted since; absent if it launched without one
-	KeyName            *string `json:"key_name,omitempty"`
-	Name               string  `json:"name"`
-	ObservedGeneration int64   `json:"observed_generation"`
+	KeyName *string `json:"key_name,omitempty"`
+
+	// MetadataOptions Absent once terminated
+	MetadataOptions    *MetadataOptions `json:"metadata_options,omitempty"`
+	Name               string           `json:"name"`
+	ObservedGeneration int64            `json:"observed_generation"`
 
 	// PrivateIp Absent once terminated
 	PrivateIp   *string       `json:"private_ip,omitempty"`
@@ -390,6 +465,37 @@ type LeakFinding struct {
 	Reason   string `json:"reason"`
 }
 
+// MetadataOptions defines model for MetadataOptions.
+type MetadataOptions struct {
+	HttpEndpoint            MetadataOptionsHttpEndpoint `json:"http_endpoint"`
+	HttpPutResponseHopLimit int                         `json:"http_put_response_hop_limit"`
+	HttpTokens              MetadataOptionsHttpTokens   `json:"http_tokens"`
+}
+
+// MetadataOptionsHttpEndpoint defines model for MetadataOptions.HttpEndpoint.
+type MetadataOptionsHttpEndpoint string
+
+// MetadataOptionsHttpTokens defines model for MetadataOptions.HttpTokens.
+type MetadataOptionsHttpTokens string
+
+// MetadataOptionsRequest How the instance's metadata service (169.254.169.254) answers; omitted fields take the defaults
+type MetadataOptionsRequest struct {
+	// HttpEndpoint enabled when omitted. A disabled endpoint answers 403.
+	HttpEndpoint *MetadataOptionsRequestHttpEndpoint `json:"http_endpoint,omitempty"`
+
+	// HttpPutResponseHopLimit 1 when omitted. IP hop limit of the response that carries an IMDSv2 token; at 1 the token cannot pass a router inside the instance.
+	HttpPutResponseHopLimit *int `json:"http_put_response_hop_limit,omitempty"`
+
+	// HttpTokens optional when omitted. required refuses IMDSv1 requests with 401.
+	HttpTokens *MetadataOptionsRequestHttpTokens `json:"http_tokens,omitempty"`
+}
+
+// MetadataOptionsRequestHttpEndpoint enabled when omitted. A disabled endpoint answers 403.
+type MetadataOptionsRequestHttpEndpoint string
+
+// MetadataOptionsRequestHttpTokens optional when omitted. required refuses IMDSv1 requests with 401.
+type MetadataOptionsRequestHttpTokens string
+
 // ResetError defines model for ResetError.
 type ResetError struct {
 	Code      string     `json:"code"`
@@ -412,9 +518,18 @@ type RunInstanceRequest struct {
 	InstanceType *InstanceType `json:"instance_type,omitempty"`
 
 	// KeyName Name of the key pair whose public key the instance authorizes for its default user. The instance copies the key at launch. Without one, nobody can log in over SSH.
-	KeyName  *string `json:"key_name,omitempty"`
-	Name     string  `json:"name"`
-	SubnetId string  `json:"subnet_id"`
+	KeyName *string `json:"key_name,omitempty"`
+
+	// MetadataOptions How the instance's metadata service (169.254.169.254) answers; omitted fields take the defaults
+	MetadataOptions *MetadataOptionsRequest `json:"metadata_options,omitempty"`
+	Name            string                  `json:"name"`
+	SubnetId        string                  `json:"subnet_id"`
+
+	// UserData Text that the instance's metadata service serves and cloud-init runs on first boot, at most 16 KiB. It is not returned by this API. Mutually exclusive with user_data_base64.
+	UserData *string `json:"user_data,omitempty"`
+
+	// UserDataBase64 User data as base64, for content that is not text such as gzip. The 16 KiB limit applies before encoding.
+	UserDataBase64 *string `json:"user_data_base64,omitempty"`
 }
 
 // Subnet defines model for Subnet.

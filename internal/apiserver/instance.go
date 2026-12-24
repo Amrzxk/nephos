@@ -29,6 +29,7 @@ func instanceResponse(instance model.Instance) generated.Instance {
 		keyName := instance.KeyName
 		response.KeyName = &keyName
 	}
+	response.MetadataOptions = metadataOptionsResponse(instance.MetadataOptions)
 	// A terminated instance has released its subnet placement, ENI and IP.
 	if instance.ENI.ID != "" {
 		subnet, address, eni := instance.SubnetID, instance.ENI.PrivateIP.String(), instance.ENI.ID
@@ -58,6 +59,13 @@ func (s *server) RunInstance(w http.ResponseWriter, r *http.Request, workspace g
 	}
 	if body.KeyName != nil {
 		input.KeyName = *body.KeyName
+	}
+	var ok bool
+	if input.UserData, ok = decodeUserData(w, &body); !ok {
+		return
+	}
+	if input.MetadataOptions, ok = requestedMetadataOptions(w, body.MetadataOptions); !ok {
+		return
 	}
 	instance, err := s.instances.Run(r.Context(), input, key)
 	if err != nil {

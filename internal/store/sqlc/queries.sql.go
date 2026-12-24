@@ -224,7 +224,7 @@ func (q *Queries) GetIdempotency(ctx context.Context, arg GetIdempotencyParams) 
 }
 
 const getInstance = `-- name: GetInstance :one
-SELECT id, workspace_id, subnet_id, short_index, name, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, runtime_id, provisioned, instance_type, stop_requested, reboot_requested, ami_id, key_name, public_key FROM instances WHERE id = ? AND workspace_id = ?
+SELECT id, workspace_id, subnet_id, short_index, name, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, runtime_id, provisioned, instance_type, stop_requested, reboot_requested, ami_id, key_name, public_key, http_endpoint, http_tokens, http_put_response_hop_limit FROM instances WHERE id = ? AND workspace_id = ?
 `
 
 type GetInstanceParams struct {
@@ -256,12 +256,15 @@ func (q *Queries) GetInstance(ctx context.Context, arg GetInstanceParams) (Insta
 		&i.AmiID,
 		&i.KeyName,
 		&i.PublicKey,
+		&i.HttpEndpoint,
+		&i.HttpTokens,
+		&i.HttpPutResponseHopLimit,
 	)
 	return i, err
 }
 
 const getInstanceByName = `-- name: GetInstanceByName :one
-SELECT id, workspace_id, subnet_id, short_index, name, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, runtime_id, provisioned, instance_type, stop_requested, reboot_requested, ami_id, key_name, public_key FROM instances WHERE workspace_id = ? AND name = ?
+SELECT id, workspace_id, subnet_id, short_index, name, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, runtime_id, provisioned, instance_type, stop_requested, reboot_requested, ami_id, key_name, public_key, http_endpoint, http_tokens, http_put_response_hop_limit FROM instances WHERE workspace_id = ? AND name = ?
 `
 
 type GetInstanceByNameParams struct {
@@ -293,8 +296,63 @@ func (q *Queries) GetInstanceByName(ctx context.Context, arg GetInstanceByNamePa
 		&i.AmiID,
 		&i.KeyName,
 		&i.PublicKey,
+		&i.HttpEndpoint,
+		&i.HttpTokens,
+		&i.HttpPutResponseHopLimit,
 	)
 	return i, err
+}
+
+const getInstanceMetadataByAddress = `-- name: GetInstanceMetadataByAddress :one
+SELECT instances.id, instances.workspace_id, instances.created_at, subnets.availability_zone,
+    subnets.cidr_block AS subnet_cidr_block, vpcs.cidr_block AS vpc_cidr_block,
+    EXISTS (SELECT 1 FROM instance_user_data WHERE instance_user_data.instance_id = instances.id) AS has_user_data
+FROM enis
+JOIN instances ON instances.id = enis.instance_id
+JOIN subnets ON subnets.id = enis.subnet_id
+JOIN vpcs ON vpcs.id = subnets.vpc_id
+WHERE subnets.vpc_id = ? AND enis.private_ip = ?
+`
+
+type GetInstanceMetadataByAddressParams struct {
+	VpcID     string
+	PrivateIp string
+}
+
+type GetInstanceMetadataByAddressRow struct {
+	ID               string
+	WorkspaceID      string
+	CreatedAt        int64
+	AvailabilityZone string
+	SubnetCidrBlock  string
+	VpcCidrBlock     string
+	HasUserData      bool
+}
+
+func (q *Queries) GetInstanceMetadataByAddress(ctx context.Context, arg GetInstanceMetadataByAddressParams) (GetInstanceMetadataByAddressRow, error) {
+	row := q.db.QueryRowContext(ctx, getInstanceMetadataByAddress, arg.VpcID, arg.PrivateIp)
+	var i GetInstanceMetadataByAddressRow
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.CreatedAt,
+		&i.AvailabilityZone,
+		&i.SubnetCidrBlock,
+		&i.VpcCidrBlock,
+		&i.HasUserData,
+	)
+	return i, err
+}
+
+const getInstanceUserData = `-- name: GetInstanceUserData :one
+SELECT data FROM instance_user_data WHERE instance_id = ?
+`
+
+func (q *Queries) GetInstanceUserData(ctx context.Context, instanceID string) ([]byte, error) {
+	row := q.db.QueryRowContext(ctx, getInstanceUserData, instanceID)
+	var data []byte
+	err := row.Scan(&data)
+	return data, err
 }
 
 const getKeyPair = `-- name: GetKeyPair :one
@@ -628,22 +686,26 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) error 
 }
 
 const insertInstance = `-- name: InsertInstance :exec
-INSERT INTO instances(id, workspace_id, subnet_id, short_index, name, instance_type, ami_id, key_name, public_key, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO instances(id, workspace_id, subnet_id, short_index, name, instance_type, ami_id, key_name, public_key,
+    http_endpoint, http_tokens, http_put_response_hop_limit, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertInstanceParams struct {
-	ID           string
-	WorkspaceID  string
-	SubnetID     string
-	ShortIndex   int64
-	Name         string
-	InstanceType string
-	AmiID        sql.NullString
-	KeyName      string
-	PublicKey    string
-	CreatedAt    int64
-	UpdatedAt    int64
+	ID                      string
+	WorkspaceID             string
+	SubnetID                string
+	ShortIndex              int64
+	Name                    string
+	InstanceType            string
+	AmiID                   sql.NullString
+	KeyName                 string
+	PublicKey               string
+	HttpEndpoint            string
+	HttpTokens              string
+	HttpPutResponseHopLimit int64
+	CreatedAt               int64
+	UpdatedAt               int64
 }
 
 func (q *Queries) InsertInstance(ctx context.Context, arg InsertInstanceParams) error {
@@ -657,9 +719,26 @@ func (q *Queries) InsertInstance(ctx context.Context, arg InsertInstanceParams) 
 		arg.AmiID,
 		arg.KeyName,
 		arg.PublicKey,
+		arg.HttpEndpoint,
+		arg.HttpTokens,
+		arg.HttpPutResponseHopLimit,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
+	return err
+}
+
+const insertInstanceUserData = `-- name: InsertInstanceUserData :exec
+INSERT INTO instance_user_data(instance_id, data) VALUES (?, ?)
+`
+
+type InsertInstanceUserDataParams struct {
+	InstanceID string
+	Data       []byte
+}
+
+func (q *Queries) InsertInstanceUserData(ctx context.Context, arg InsertInstanceUserDataParams) error {
+	_, err := q.db.ExecContext(ctx, insertInstanceUserData, arg.InstanceID, arg.Data)
 	return err
 }
 
@@ -894,7 +973,7 @@ func (q *Queries) ListExpiredTerminatedInstances(ctx context.Context, arg ListEx
 }
 
 const listInstancePage = `-- name: ListInstancePage :many
-SELECT id, workspace_id, subnet_id, short_index, name, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, runtime_id, provisioned, instance_type, stop_requested, reboot_requested, ami_id, key_name, public_key FROM instances WHERE workspace_id = ? AND id > ? ORDER BY id LIMIT ?
+SELECT id, workspace_id, subnet_id, short_index, name, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, runtime_id, provisioned, instance_type, stop_requested, reboot_requested, ami_id, key_name, public_key, http_endpoint, http_tokens, http_put_response_hop_limit FROM instances WHERE workspace_id = ? AND id > ? ORDER BY id LIMIT ?
 `
 
 type ListInstancePageParams struct {
@@ -933,6 +1012,9 @@ func (q *Queries) ListInstancePage(ctx context.Context, arg ListInstancePagePara
 			&i.AmiID,
 			&i.KeyName,
 			&i.PublicKey,
+			&i.HttpEndpoint,
+			&i.HttpTokens,
+			&i.HttpPutResponseHopLimit,
 		); err != nil {
 			return nil, err
 		}

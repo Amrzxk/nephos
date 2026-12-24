@@ -16,6 +16,7 @@ type instanceOptions struct {
 	wait                                                             bool
 	timeout                                                          time.Duration
 	limit                                                            int
+	metadata                                                         metadataFlags
 }
 
 func parseInstanceOptions(verb string, args []string, stderr *os.File) (instanceOptions, error) {
@@ -41,6 +42,7 @@ func parseInstanceOptions(verb string, args []string, stderr *os.File) (instance
 			fs.StringVar(&options.instanceType, "instance-type", "", "t3.nano, t3.micro (default), t3.small or t3.medium")
 			fs.StringVar(&options.ami, "ami", "", "AMI name or ami- ID (default ubuntu-24.04)")
 			fs.StringVar(&options.keyName, "key-name", "", "key pair name or ID whose public key the instance authorizes")
+			options.metadata.register(fs)
 		}
 		fs.BoolVar(&options.wait, "wait", false, "wait until the instance is running, stopped or removed")
 		fs.DurationVar(&options.timeout, "timeout", 2*time.Minute, "wait timeout")
@@ -66,6 +68,9 @@ func parseInstanceOptions(verb string, args []string, stderr *os.File) (instance
 	if verb == "run" && options.subnet == "" {
 		return options, fmt.Errorf("--subnet is required")
 	}
+	if err := options.metadata.validate(fs); err != nil {
+		return options, err
+	}
 	explicitLimit := false
 	fs.Visit(func(f *flag.Flag) {
 		if f.Name == "limit" {
@@ -90,7 +95,7 @@ func runInstance(ctx context.Context, args []string, stdout, stderr *os.File, cf
 	}
 	api, cfg, err := newResourceClient(cfg)
 	if err == nil {
-		err = instanceCommand(ctx, api, cfg, args[0], options, stdout)
+		err = instanceCommand(ctx, api, cfg, args[0], options, stdout, stderr)
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "nephos instance %s: %v\n", args[0], err)
@@ -99,7 +104,7 @@ func runInstance(ctx context.Context, args []string, stdout, stderr *os.File, cf
 	return exitOK
 }
 
-func instanceCommand(ctx context.Context, api *client.ClientWithResponses, cfg resourceConfig, verb string, options instanceOptions, stdout *os.File) error {
+func instanceCommand(ctx context.Context, api *client.ClientWithResponses, cfg resourceConfig, verb string, options instanceOptions, stdout, stderr *os.File) error {
 	switch verb {
 	case "run":
 		subnetID, err := resolveSubnet(ctx, api, options.subnet)
@@ -111,6 +116,9 @@ func instanceCommand(ctx context.Context, api *client.ClientWithResponses, cfg r
 			return err
 		}
 		request := client.RunInstanceRequest{Name: options.reference, SubnetId: subnetID}
+		if err := options.metadata.apply(&request, stderr); err != nil {
+			return err
+		}
 		if options.instanceType != "" {
 			instanceType := client.InstanceType(options.instanceType)
 			request.InstanceType = &instanceType

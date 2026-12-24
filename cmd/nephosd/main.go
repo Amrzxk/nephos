@@ -27,7 +27,9 @@ import (
 	"github.com/Amrzxk/nephos/internal/leakcheck"
 	"github.com/Amrzxk/nephos/internal/lifecycle"
 	"github.com/Amrzxk/nephos/internal/model"
+	"github.com/Amrzxk/nephos/internal/network/imds"
 	"github.com/Amrzxk/nephos/internal/network/topology"
+	"github.com/Amrzxk/nephos/internal/network/vpcsvc"
 	"github.com/Amrzxk/nephos/internal/reconcile"
 	"github.com/Amrzxk/nephos/internal/service"
 	"github.com/Amrzxk/nephos/internal/store"
@@ -81,7 +83,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 		return fmt.Errorf("listening for the API: %w", err)
 	}
 	defer ln.Close()
-	if err := serve(ctx, ln, "/var/lib/nephos/secrets/api-token", "/var/lib/nephos/state/nephos.db", hook.SocketPath, info, topology.New(), podman.New("/run/podman/podman.sock"), daemonOptions{capacity: capacity, amiManifest: compute.AMIManifestPath}); err != nil {
+	if err := serve(ctx, ln, "/var/lib/nephos/secrets/api-token", "/var/lib/nephos/state/nephos.db", hook.SocketPath, info, topology.New(), podman.New("/run/podman/podman.sock"), daemonOptions{capacity: capacity, amiManifest: compute.AMIManifestPath, vpcServices: true}); err != nil {
 		return err
 	}
 	logger.Info("nephosd shutting down")
@@ -102,13 +104,18 @@ type daemonOptions struct {
 	// amiManifest, when set, lists the AMIs to register before any
 	// reconcile; an AMI missing from runtime storage refuses startup.
 	amiManifest string
+	// vpcServices serves instance metadata inside each VPC namespace. Tests
+	// with a fake network have no namespaces to serve it in.
+	vpcServices bool
 }
 
 func serve(ctx context.Context, ln net.Listener, tokenPath, dbPath, hookPath string, build version.Info, network networkEngine, runtime compute.Runtime, options ...daemonOptions) (result error) {
 	budget := daemonShutdownBudget
 	var capacity service.Capacity
 	amiManifest := ""
+	vpcServices := false
 	if len(options) > 0 {
+		vpcServices = options[0].vpcServices
 		if options[0].shutdownBudget > 0 {
 			budget = options[0].shutdownBudget
 		}
@@ -141,6 +148,15 @@ func serve(ctx context.Context, ln net.Listener, tokenPath, dbPath, hookPath str
 	gate := lifecycle.NewGate()
 	refs := lifecycle.NewRegistry()
 	lifetime = lifecycle.WithRegistry(lifetime, refs)
+	var services *vpcsvc.Engine
+	if vpcServices {
+		metadata, err := imds.New(s)
+		if err != nil {
+			return err
+		}
+		services = vpcsvc.New(lifetime, network, metadata)
+		network = services
+	}
 	mutationFailure := make(chan error, 1)
 	starts := newOwnedRuntime(runtime, gate, mutationFailure)
 	hookListener, err := hook.Listen(ctx, hookPath)
@@ -154,6 +170,9 @@ func serve(ctx context.Context, ln net.Listener, tokenPath, dbPath, hookPath str
 	controller := reconcile.New(s, network, 60*time.Second, gate)
 	instances := reconcile.NewInstances(s, instanceNetwork{store: s, engine: network}, starts, 60*time.Second, gate)
 	controller.OnConverged(instances.WakeWaiting)
+	if services != nil {
+		services.OnStopped(controller.Enqueue)
+	}
 	resources := service.NewNetwork(s, controller.Enqueue, nil)
 	instanceService := service.NewInstances(s, instances.Enqueue, nil)
 	instanceService.LimitCapacity(capacity)

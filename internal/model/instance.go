@@ -41,6 +41,7 @@ type Instance struct {
 	// terminated instance keeps only the name.
 	KeyName            string
 	PublicKey          string
+	MetadataOptions    MetadataOptions
 	State              InstanceState
 	StateReason        string
 	Generation         int64
