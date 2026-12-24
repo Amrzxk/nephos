@@ -113,7 +113,11 @@ secret="$(sed -n 5p "$pem")"
 [ "${#secret}" -eq 64 ] || fail "could not take a search string from the private key"
 hits="$(docker exec nephos grep -rlaF -e "$secret" /var/lib/nephos || true)"
 [ -z "$hits" ] || fail "the private key is stored in: $hits"
-docker exec nephos grep -rlaF -e "${derived#* }" /var/lib/nephos | grep -q . || fail "the volume search did not even find the public key"
+# The same search must find the public key in the database, or it proves
+# nothing. Instances are booting meanwhile, and grep exits 2 when a file
+# vanishes under it even though it found matches, so only its output counts.
+hits="$(docker exec nephos grep -rlaF -e "${derived#* }" /var/lib/nephos || true)"
+grep -q '^/var/lib/nephos/state/nephos\.db' <<<"$hits" || fail "the volume search did not find the public key in the database, only in: $hits"
 if docker logs nephos 2>&1 | grep -qF -e "$secret" -e 'PRIVATE KEY'; then fail "the appliance logged the private key"; fi
 [ "$(cli key-pair list -o json | jq -r '[.items[].name] | join(" ")')" = laptop ] || fail "key pairs after a restart: $(cli key-pair list)"
 passed "the private key is nowhere on the data volume or in the logs; key pairs survive a restart"
