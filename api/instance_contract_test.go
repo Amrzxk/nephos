@@ -103,8 +103,11 @@ func TestInstanceContract(t *testing.T) {
 				}
 			}
 			if tc.name == "RunInstanceRequest" {
-				if len(schema.Properties) != 4 || len(schema.Required) != 2 {
-					t.Error("run request must be name and subnet_id plus optional instance_type and ami")
+				if len(schema.Properties) != 5 || len(schema.Required) != 2 {
+					t.Error("run request must be name and subnet_id plus optional instance_type, ami and key_name")
+				}
+				if schema.Properties["key_name"] == nil {
+					t.Error("key_name must be an optional run field (Terraform's aws_instance.key_name)")
 				}
 				if ami := schema.Properties["ami"]; ami == nil || slices.Contains(schema.Required, "ami") {
 					t.Error("ami must be an optional run field (Terraform's aws_instance.ami)")

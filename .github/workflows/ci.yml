@@ -201,6 +201,9 @@ jobs:
       - name: Check the built-in AMI
         run: bash tests/ami-smoke.sh
 
+      - name: Check key pairs
+        run: bash tests/key-pair-smoke.sh
+
       - name: Check soft reset, hard reset and purge
         run: bash tests/reset-smoke.sh
 

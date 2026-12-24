@@ -15,8 +15,8 @@ import (
 
 // RunInstanceInput is one run request. An empty InstanceType selects
 // model.DefaultInstanceType; an empty AMI (a name or ami- ID) selects the
-// newest model.DefaultAMIName.
-type RunInstanceInput struct{ Name, SubnetID, InstanceType, AMI string }
+// newest model.DefaultAMIName. An empty KeyName launches without an SSH key.
+type RunInstanceInput struct{ Name, SubnetID, InstanceType, AMI, KeyName string }
 
 // Capacity bounds what the appliance accepts (ARCHITECTURE §12). Zero
 // values disable the matching check, which only unit tests rely on.
@@ -97,6 +97,9 @@ func (s *Instances) Run(ctx context.Context, input RunInstanceInput, key string)
 	if input.AMI != "" {
 		hashFields = append(hashFields, "ami:"+input.AMI)
 	}
+	if input.KeyName != "" {
+		hashFields = append(hashFields, "key:"+input.KeyName)
+	}
 	hash, err := hashPayload(hashFields...)
 	if err != nil {
 		return model.Instance{}, err
@@ -143,6 +146,10 @@ func (s *Instances) Run(ctx context.Context, input RunInstanceInput, key string)
 		if err != nil {
 			return err
 		}
+		keyPair, err := resolveKeyPair(ctx, tx, input.KeyName)
+		if err != nil {
+			return err
+		}
 		used, err := tx.ENIAddresses(ctx, subnet.ID)
 		if err != nil {
 			return err
@@ -168,7 +175,8 @@ func (s *Instances) Run(ctx context.Context, input RunInstanceInput, key string)
 		eni := model.ENI{ID: eniID, WorkspaceID: defaultWorkspace, InstanceID: id, SubnetID: subnet.ID,
 			ShortIndex: eniIndex, PrivateIP: address, MACAddress: mac.String(), Generation: 1, State: model.StatePending}
 		result = model.Instance{ID: id, WorkspaceID: defaultWorkspace, SubnetID: subnet.ID, Name: name, ShortIndex: index,
-			InstanceType: spec.Name, AMIID: ami.ID, ImageID: ami.ImageID, State: model.InstancePending, Generation: 1, ENI: eni}
+			InstanceType: spec.Name, AMIID: ami.ID, ImageID: ami.ImageID,
+			KeyName: keyPair.Name, PublicKey: keyPair.PublicKey, State: model.InstancePending, Generation: 1, ENI: eni}
 		if err := tx.InsertInstanceWithENI(ctx, result, eni, now); err != nil {
 			return err
 		}

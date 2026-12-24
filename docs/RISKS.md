@@ -307,6 +307,7 @@ Risks whose mitigation lands in **M0–M8** must be mitigated before v0.1.0 (see
   - Host header allowlist (`localhost`, `127.0.0.1`, `[::1]`); Origin checks on WebSockets and state-changing requests.
   - `SameSite=Strict` HttpOnly session cookies; no CORS.
   - Credentials file mode 0600, and `nephos token rotate`.
+  - A created SSH private key crosses this API once, with `Cache-Control: no-store`, and is never stored or logged (M2, [ADR-0012](adr/0012-key-pair-creation-is-not-idempotent.md)). The CLI writes it to a new owner-only file. Imported keys are reduced to one plain public key, because cloud-init later writes them into `authorized_keys`.
   - M1 tests cover bearer-token rejection and localhost binding for the
     endpoints it ships. Slice-3 console tests additionally reject
     foreign Host, nonempty browser Origin, malformed/oversized frames, and

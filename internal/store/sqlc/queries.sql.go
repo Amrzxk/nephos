@@ -61,6 +61,23 @@ func (q *Queries) DeleteInstanceENI(ctx context.Context, arg DeleteInstanceENIPa
 	return err
 }
 
+const deleteKeyPair = `-- name: DeleteKeyPair :execrows
+DELETE FROM key_pairs WHERE id = ? AND workspace_id = ?
+`
+
+type DeleteKeyPairParams struct {
+	ID          string
+	WorkspaceID string
+}
+
+func (q *Queries) DeleteKeyPair(ctx context.Context, arg DeleteKeyPairParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteKeyPair, arg.ID, arg.WorkspaceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteSubnet = `-- name: DeleteSubnet :exec
 DELETE FROM subnets WHERE id = ? AND workspace_id = ?
 `
@@ -207,7 +224,7 @@ func (q *Queries) GetIdempotency(ctx context.Context, arg GetIdempotencyParams) 
 }
 
 const getInstance = `-- name: GetInstance :one
-SELECT id, workspace_id, subnet_id, short_index, name, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, runtime_id, provisioned, instance_type, stop_requested, reboot_requested, ami_id FROM instances WHERE id = ? AND workspace_id = ?
+SELECT id, workspace_id, subnet_id, short_index, name, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, runtime_id, provisioned, instance_type, stop_requested, reboot_requested, ami_id, key_name, public_key FROM instances WHERE id = ? AND workspace_id = ?
 `
 
 type GetInstanceParams struct {
@@ -237,12 +254,14 @@ func (q *Queries) GetInstance(ctx context.Context, arg GetInstanceParams) (Insta
 		&i.StopRequested,
 		&i.RebootRequested,
 		&i.AmiID,
+		&i.KeyName,
+		&i.PublicKey,
 	)
 	return i, err
 }
 
 const getInstanceByName = `-- name: GetInstanceByName :one
-SELECT id, workspace_id, subnet_id, short_index, name, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, runtime_id, provisioned, instance_type, stop_requested, reboot_requested, ami_id FROM instances WHERE workspace_id = ? AND name = ?
+SELECT id, workspace_id, subnet_id, short_index, name, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, runtime_id, provisioned, instance_type, stop_requested, reboot_requested, ami_id, key_name, public_key FROM instances WHERE workspace_id = ? AND name = ?
 `
 
 type GetInstanceByNameParams struct {
@@ -272,6 +291,56 @@ func (q *Queries) GetInstanceByName(ctx context.Context, arg GetInstanceByNamePa
 		&i.StopRequested,
 		&i.RebootRequested,
 		&i.AmiID,
+		&i.KeyName,
+		&i.PublicKey,
+	)
+	return i, err
+}
+
+const getKeyPair = `-- name: GetKeyPair :one
+SELECT id, workspace_id, name, key_type, public_key, fingerprint, created_at FROM key_pairs WHERE id = ? AND workspace_id = ?
+`
+
+type GetKeyPairParams struct {
+	ID          string
+	WorkspaceID string
+}
+
+func (q *Queries) GetKeyPair(ctx context.Context, arg GetKeyPairParams) (KeyPair, error) {
+	row := q.db.QueryRowContext(ctx, getKeyPair, arg.ID, arg.WorkspaceID)
+	var i KeyPair
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Name,
+		&i.KeyType,
+		&i.PublicKey,
+		&i.Fingerprint,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getKeyPairByName = `-- name: GetKeyPairByName :one
+SELECT id, workspace_id, name, key_type, public_key, fingerprint, created_at FROM key_pairs WHERE workspace_id = ? AND name = ?
+`
+
+type GetKeyPairByNameParams struct {
+	WorkspaceID string
+	Name        string
+}
+
+func (q *Queries) GetKeyPairByName(ctx context.Context, arg GetKeyPairByNameParams) (KeyPair, error) {
+	row := q.db.QueryRowContext(ctx, getKeyPairByName, arg.WorkspaceID, arg.Name)
+	var i KeyPair
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Name,
+		&i.KeyType,
+		&i.PublicKey,
+		&i.Fingerprint,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -386,7 +455,7 @@ func (q *Queries) GetSubnetByName(ctx context.Context, arg GetSubnetByNameParams
 }
 
 const getTerminatedInstance = `-- name: GetTerminatedInstance :one
-SELECT id, workspace_id, name, instance_type, generation, terminated_at, ami_id FROM terminated_instances
+SELECT id, workspace_id, name, instance_type, generation, terminated_at, ami_id, key_name FROM terminated_instances
 WHERE id = ? AND workspace_id = ? AND terminated_at >= ?
 `
 
@@ -407,6 +476,7 @@ func (q *Queries) GetTerminatedInstance(ctx context.Context, arg GetTerminatedIn
 		&i.Generation,
 		&i.TerminatedAt,
 		&i.AmiID,
+		&i.KeyName,
 	)
 	return i, err
 }
@@ -558,8 +628,8 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) error 
 }
 
 const insertInstance = `-- name: InsertInstance :exec
-INSERT INTO instances(id, workspace_id, subnet_id, short_index, name, instance_type, ami_id, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO instances(id, workspace_id, subnet_id, short_index, name, instance_type, ami_id, key_name, public_key, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertInstanceParams struct {
@@ -570,6 +640,8 @@ type InsertInstanceParams struct {
 	Name         string
 	InstanceType string
 	AmiID        sql.NullString
+	KeyName      string
+	PublicKey    string
 	CreatedAt    int64
 	UpdatedAt    int64
 }
@@ -583,8 +655,38 @@ func (q *Queries) InsertInstance(ctx context.Context, arg InsertInstanceParams) 
 		arg.Name,
 		arg.InstanceType,
 		arg.AmiID,
+		arg.KeyName,
+		arg.PublicKey,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+	)
+	return err
+}
+
+const insertKeyPair = `-- name: InsertKeyPair :exec
+INSERT INTO key_pairs(id, workspace_id, name, key_type, public_key, fingerprint, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertKeyPairParams struct {
+	ID          string
+	WorkspaceID string
+	Name        string
+	KeyType     string
+	PublicKey   string
+	Fingerprint string
+	CreatedAt   int64
+}
+
+func (q *Queries) InsertKeyPair(ctx context.Context, arg InsertKeyPairParams) error {
+	_, err := q.db.ExecContext(ctx, insertKeyPair,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.Name,
+		arg.KeyType,
+		arg.PublicKey,
+		arg.Fingerprint,
+		arg.CreatedAt,
 	)
 	return err
 }
@@ -624,8 +726,8 @@ func (q *Queries) InsertSubnet(ctx context.Context, arg InsertSubnetParams) erro
 }
 
 const insertTerminatedInstance = `-- name: InsertTerminatedInstance :exec
-INSERT INTO terminated_instances(id, workspace_id, name, instance_type, ami_id, generation, terminated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO terminated_instances(id, workspace_id, name, instance_type, ami_id, key_name, generation, terminated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertTerminatedInstanceParams struct {
@@ -634,6 +736,7 @@ type InsertTerminatedInstanceParams struct {
 	Name         string
 	InstanceType string
 	AmiID        sql.NullString
+	KeyName      string
 	Generation   int64
 	TerminatedAt int64
 }
@@ -645,6 +748,7 @@ func (q *Queries) InsertTerminatedInstance(ctx context.Context, arg InsertTermin
 		arg.Name,
 		arg.InstanceType,
 		arg.AmiID,
+		arg.KeyName,
 		arg.Generation,
 		arg.TerminatedAt,
 	)
@@ -746,7 +850,7 @@ func (q *Queries) ListENIAddresses(ctx context.Context, subnetID string) ([]stri
 }
 
 const listExpiredTerminatedInstances = `-- name: ListExpiredTerminatedInstances :many
-SELECT id, workspace_id, name, instance_type, generation, terminated_at, ami_id FROM terminated_instances
+SELECT id, workspace_id, name, instance_type, generation, terminated_at, ami_id, key_name FROM terminated_instances
 WHERE workspace_id = ? AND terminated_at < ?
 ORDER BY id LIMIT ?
 `
@@ -774,6 +878,7 @@ func (q *Queries) ListExpiredTerminatedInstances(ctx context.Context, arg ListEx
 			&i.Generation,
 			&i.TerminatedAt,
 			&i.AmiID,
+			&i.KeyName,
 		); err != nil {
 			return nil, err
 		}
@@ -789,7 +894,7 @@ func (q *Queries) ListExpiredTerminatedInstances(ctx context.Context, arg ListEx
 }
 
 const listInstancePage = `-- name: ListInstancePage :many
-SELECT id, workspace_id, subnet_id, short_index, name, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, runtime_id, provisioned, instance_type, stop_requested, reboot_requested, ami_id FROM instances WHERE workspace_id = ? AND id > ? ORDER BY id LIMIT ?
+SELECT id, workspace_id, subnet_id, short_index, name, generation, observed_generation, state, state_reason, created_at, updated_at, deletion_requested, runtime_id, provisioned, instance_type, stop_requested, reboot_requested, ami_id, key_name, public_key FROM instances WHERE workspace_id = ? AND id > ? ORDER BY id LIMIT ?
 `
 
 type ListInstancePageParams struct {
@@ -826,6 +931,8 @@ func (q *Queries) ListInstancePage(ctx context.Context, arg ListInstancePagePara
 			&i.StopRequested,
 			&i.RebootRequested,
 			&i.AmiID,
+			&i.KeyName,
+			&i.PublicKey,
 		); err != nil {
 			return nil, err
 		}
@@ -858,6 +965,47 @@ func (q *Queries) ListInstanceTypesForCapacity(ctx context.Context, workspaceID 
 			return nil, err
 		}
 		items = append(items, instance_type)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listKeyPairPage = `-- name: ListKeyPairPage :many
+SELECT id, workspace_id, name, key_type, public_key, fingerprint, created_at FROM key_pairs WHERE workspace_id = ? AND id > ? ORDER BY id LIMIT ?
+`
+
+type ListKeyPairPageParams struct {
+	WorkspaceID string
+	ID          string
+	Limit       int64
+}
+
+func (q *Queries) ListKeyPairPage(ctx context.Context, arg ListKeyPairPageParams) ([]KeyPair, error) {
+	rows, err := q.db.QueryContext(ctx, listKeyPairPage, arg.WorkspaceID, arg.ID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []KeyPair
+	for rows.Next() {
+		var i KeyPair
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.Name,
+			&i.KeyType,
+			&i.PublicKey,
+			&i.Fingerprint,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -962,7 +1110,7 @@ func (q *Queries) ListSubnetsByVPC(ctx context.Context, vpcID string) ([]Subnet,
 }
 
 const listTerminatedInstancePage = `-- name: ListTerminatedInstancePage :many
-SELECT id, workspace_id, name, instance_type, generation, terminated_at, ami_id FROM terminated_instances
+SELECT id, workspace_id, name, instance_type, generation, terminated_at, ami_id, key_name FROM terminated_instances
 WHERE workspace_id = ? AND id > ? AND terminated_at >= ?
 ORDER BY id LIMIT ?
 `
@@ -996,6 +1144,7 @@ func (q *Queries) ListTerminatedInstancePage(ctx context.Context, arg ListTermin
 			&i.Generation,
 			&i.TerminatedAt,
 			&i.AmiID,
+			&i.KeyName,
 		); err != nil {
 			return nil, err
 		}

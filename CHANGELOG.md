@@ -13,6 +13,19 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
 
 ### Added
 
+- **M2 — key pairs (slice 2B-2).** `nephos key-pair create|import|list|
+  describe|delete` and `/key-pairs`. Create makes an ed25519 key and returns
+  the private key once; Nephos never stores it, so this call alone takes no
+  `Idempotency-Key` ([ADR-0012](docs/adr/0012-key-pair-creation-is-not-idempotent.md)).
+  The CLI saves it to a new owner-only file (`--output-file`) and never
+  overwrites one. Import takes an OpenSSH ed25519 or RSA public key
+  (`--public-key file://…`). Fingerprints match EC2's; duplicates answer
+  `InvalidKeyPair.Duplicate`. `instance run --key-name` (API `key_name`)
+  copies the public key onto the instance, so deleting the key pair never
+  affects it. The key is recorded now and installed for SSH once the metadata
+  service lands (slice 2B-3). `nephos reset` also deletes key pairs.
+  `tests/key-pair-smoke.sh` proves this, including that the private key is
+  nowhere on the data volume.
 - **M2 — the built-in AMI (slice 2B-1).** `images/amis/ubuntu-24.04` replaces
   the M1 development AMI. It adds sshd (key-only, per-instance host keys
   generated at first boot, no socket activation) and cloud-init configured for

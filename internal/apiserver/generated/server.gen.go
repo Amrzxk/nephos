@@ -128,6 +128,24 @@ func (e InstanceType) Valid() bool {
 	}
 }
 
+// Defines values for KeyType.
+const (
+	Ed25519 KeyType = "ed25519"
+	Rsa     KeyType = "rsa"
+)
+
+// Valid indicates whether the value is a known member of the KeyType enum.
+func (e KeyType) Valid() bool {
+	switch e {
+	case Ed25519:
+		return true
+	case Rsa:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SubnetAvailabilityZone.
 const (
 	SubnetAvailabilityZoneLocal1a SubnetAvailabilityZone = "local-1a"
@@ -229,6 +247,12 @@ type ConsoleOutput struct {
 	Timestamp time.Time `json:"timestamp"`
 }
 
+// CreateKeyPairRequest defines model for CreateKeyPairRequest.
+type CreateKeyPairRequest struct {
+	// Name Printable ASCII, unique in the workspace
+	Name string `json:"name"`
+}
+
 // CreateSubnetRequest defines model for CreateSubnetRequest.
 type CreateSubnetRequest struct {
 	AvailabilityZone CreateSubnetRequestAvailabilityZone `json:"availability_zone"`
@@ -249,6 +273,15 @@ type CreateVpcRequest struct {
 	Name      string `json:"name"`
 }
 
+// CreatedKeyPair defines model for CreatedKeyPair.
+type CreatedKeyPair struct {
+	// KeyPair The public half of a key pair. No read ever returns a private key.
+	KeyPair KeyPair `json:"key_pair"`
+
+	// PrivateKey Unencrypted OpenSSH private key in PEM form, returned only here
+	PrivateKey string `json:"private_key"`
+}
+
 // Error defines model for Error.
 type Error struct {
 	Code       string  `json:"code"`
@@ -265,6 +298,15 @@ type HealthResponse struct {
 // HealthResponseStatus defines model for HealthResponse.Status.
 type HealthResponseStatus string
 
+// ImportKeyPairRequest defines model for ImportKeyPairRequest.
+type ImportKeyPairRequest struct {
+	// Name Printable ASCII, unique in the workspace
+	Name string `json:"name"`
+
+	// PublicKey One OpenSSH public key, such as the contents of id_ed25519.pub. ed25519, or RSA with 1024, 2048 or 4096 bits.
+	PublicKey string `json:"public_key"`
+}
+
 // Instance A terminated instance stays visible for one hour, as in AWS. Its container, ENI and private IP are released at termination, so subnet_id, private_ip and eni_id are absent once it is terminated.
 type Instance struct {
 	// Ami The AMI the instance launched from; absent for instances created before AMIs existed (M1)
@@ -276,9 +318,12 @@ type Instance struct {
 	Id         string  `json:"id"`
 
 	// InstanceType Burstable t3 sizes. Each sets the instance's memory limit (no swap), a 2-vCPU CPU quota and a task limit.
-	InstanceType       InstanceType `json:"instance_type"`
-	Name               string       `json:"name"`
-	ObservedGeneration int64        `json:"observed_generation"`
+	InstanceType InstanceType `json:"instance_type"`
+
+	// KeyName The key pair the instance launched with, even if that key pair has been deleted since; absent if it launched without one
+	KeyName            *string `json:"key_name,omitempty"`
+	Name               string  `json:"name"`
+	ObservedGeneration int64   `json:"observed_generation"`
 
 	// PrivateIp Absent once terminated
 	PrivateIp   *string       `json:"private_ip,omitempty"`
@@ -300,6 +345,31 @@ type InstancesPage struct {
 	Items         []Instance `json:"items"`
 	NextPageToken *string    `json:"next_page_token,omitempty"`
 }
+
+// KeyPair The public half of a key pair. No read ever returns a private key.
+type KeyPair struct {
+	CreatedAt time.Time `json:"created_at"`
+
+	// Fingerprint As EC2 shows it. ed25519: base64 SHA-256, which ssh-keygen -l prints without the = padding. RSA: MD5 of the DER public key.
+	Fingerprint string `json:"fingerprint"`
+
+	// Id Example: key-0123456789abcdef0
+	Id      string  `json:"id"`
+	KeyType KeyType `json:"key_type"`
+	Name    string  `json:"name"`
+
+	// PublicKey OpenSSH public key with the key pair's name as its comment
+	PublicKey string `json:"public_key"`
+}
+
+// KeyPairsPage defines model for KeyPairsPage.
+type KeyPairsPage struct {
+	Items         []KeyPair `json:"items"`
+	NextPageToken *string   `json:"next_page_token,omitempty"`
+}
+
+// KeyType defines model for KeyType.
+type KeyType string
 
 // LeakCheck defines model for LeakCheck.
 type LeakCheck struct {
@@ -339,8 +409,11 @@ type RunInstanceRequest struct {
 
 	// InstanceType Instance type; t3.micro when omitted.
 	InstanceType *InstanceType `json:"instance_type,omitempty"`
-	Name         string        `json:"name"`
-	SubnetId     string        `json:"subnet_id"`
+
+	// KeyName Name of the key pair whose public key the instance authorizes for its default user. The instance copies the key at launch. Without one, nobody can log in over SSH.
+	KeyName  *string `json:"key_name,omitempty"`
+	Name     string  `json:"name"`
+	SubnetId string  `json:"subnet_id"`
 }
 
 // Subnet defines model for Subnet.
@@ -454,6 +527,18 @@ type RunInstanceParams struct {
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
+// ListKeyPairsParams defines parameters for ListKeyPairs.
+type ListKeyPairsParams struct {
+	Limit     *Limit     `form:"limit,omitempty" json:"limit,omitempty"`
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// ImportKeyPairParams defines parameters for ImportKeyPair.
+type ImportKeyPairParams struct {
+	// IdempotencyKey Replays identical creates for 24 hours
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
 // ResetWorkspaceParams defines parameters for ResetWorkspace.
 type ResetWorkspaceParams struct {
 	// Timeout Seconds to wait for teardown and verification
@@ -486,6 +571,12 @@ type CreateVpcParams struct {
 
 // RunInstanceJSONRequestBody defines body for RunInstance for application/json ContentType.
 type RunInstanceJSONRequestBody = RunInstanceRequest
+
+// CreateKeyPairJSONRequestBody defines body for CreateKeyPair for application/json ContentType.
+type CreateKeyPairJSONRequestBody = CreateKeyPairRequest
+
+// ImportKeyPairJSONRequestBody defines body for ImportKeyPair for application/json ContentType.
+type ImportKeyPairJSONRequestBody = ImportKeyPairRequest
 
 // CreateSubnetJSONRequestBody defines body for CreateSubnet for application/json ContentType.
 type CreateSubnetJSONRequestBody = CreateSubnetRequest
@@ -537,6 +628,21 @@ type ServerInterface interface {
 
 	// (POST /v1/workspaces/{workspace}/instances/{id}/stop)
 	StopInstance(w http.ResponseWriter, r *http.Request, workspace Workspace, id ResourceID)
+
+	// (GET /v1/workspaces/{workspace}/key-pairs)
+	ListKeyPairs(w http.ResponseWriter, r *http.Request, workspace Workspace, params ListKeyPairsParams)
+
+	// (POST /v1/workspaces/{workspace}/key-pairs)
+	CreateKeyPair(w http.ResponseWriter, r *http.Request, workspace Workspace)
+
+	// (POST /v1/workspaces/{workspace}/key-pairs/import)
+	ImportKeyPair(w http.ResponseWriter, r *http.Request, workspace Workspace, params ImportKeyPairParams)
+
+	// (DELETE /v1/workspaces/{workspace}/key-pairs/{id})
+	DeleteKeyPair(w http.ResponseWriter, r *http.Request, workspace Workspace, id ResourceID)
+
+	// (GET /v1/workspaces/{workspace}/key-pairs/{id})
+	GetKeyPair(w http.ResponseWriter, r *http.Request, workspace Workspace, id ResourceID)
 
 	// (POST /v1/workspaces/{workspace}/reset)
 	ResetWorkspace(w http.ResponseWriter, r *http.Request, workspace Workspace, params ResetWorkspaceParams)
@@ -1084,6 +1190,207 @@ func (siw *ServerInterfaceWrapper) StopInstance(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// ListKeyPairs operation middleware
+func (siw *ServerInterfaceWrapper) ListKeyPairs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace" -------------
+	var workspace Workspace
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace", r.PathValue("workspace"), &workspace, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListKeyPairsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListKeyPairs(w, r, workspace, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateKeyPair operation middleware
+func (siw *ServerInterfaceWrapper) CreateKeyPair(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace" -------------
+	var workspace Workspace
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace", r.PathValue("workspace"), &workspace, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateKeyPair(w, r, workspace)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ImportKeyPair operation middleware
+func (siw *ServerInterfaceWrapper) ImportKeyPair(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace" -------------
+	var workspace Workspace
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace", r.PathValue("workspace"), &workspace, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ImportKeyPairParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ImportKeyPair(w, r, workspace, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteKeyPair operation middleware
+func (siw *ServerInterfaceWrapper) DeleteKeyPair(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace" -------------
+	var workspace Workspace
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace", r.PathValue("workspace"), &workspace, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteKeyPair(w, r, workspace, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetKeyPair operation middleware
+func (siw *ServerInterfaceWrapper) GetKeyPair(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace" -------------
+	var workspace Workspace
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace", r.PathValue("workspace"), &workspace, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "id" -------------
+	var id ResourceID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetKeyPair(w, r, workspace, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ResetWorkspace operation middleware
 func (siw *ServerInterfaceWrapper) ResetWorkspace(w http.ResponseWriter, r *http.Request) {
 
@@ -1617,6 +1924,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/workspaces/{workspace}/instances/{id}/console", wrapper.GetInstanceConsole)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/workspaces/{workspace}/amis", wrapper.ListAmis)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/workspaces/{workspace}/amis/{id}", wrapper.GetAmi)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/workspaces/{workspace}/key-pairs", wrapper.ListKeyPairs)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/workspaces/{workspace}/key-pairs", wrapper.CreateKeyPair)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/workspaces/{workspace}/key-pairs/import", wrapper.ImportKeyPair)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/workspaces/{workspace}/key-pairs/{id}", wrapper.DeleteKeyPair)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/workspaces/{workspace}/key-pairs/{id}", wrapper.GetKeyPair)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/workspaces/{workspace}/reset", wrapper.ResetWorkspace)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/events", wrapper.GetEvents)
 

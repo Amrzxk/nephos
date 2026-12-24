@@ -216,6 +216,7 @@ E2E_SCRIPTS := \
 	tests/instance-types-smoke.sh \
 	tests/instance-lifecycle-smoke.sh \
 	tests/ami-smoke.sh \
+	tests/key-pair-smoke.sh \
 	tests/reset-smoke.sh \
 	tests/m1-e2e.sh
 

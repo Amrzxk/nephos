@@ -144,6 +144,20 @@ func writeResource(stdout *os.File, value any, output string) error {
 			return err
 		}
 		return nil
+	case client.KeyPair:
+		_, err := fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", item.Id, item.Name, item.KeyType, item.Fingerprint)
+		return err
+	case client.KeyPairsPage:
+		for i := range item.Items {
+			if err := writeResource(stdout, item.Items[i], "human"); err != nil {
+				return err
+			}
+		}
+		if item.NextPageToken != nil {
+			_, err := fmt.Fprintf(stdout, "Next page: %s\n", *item.NextPageToken)
+			return err
+		}
+		return nil
 	case client.InstancesPage:
 		for i := range item.Items {
 			if err := writeResource(stdout, item.Items[i], "human"); err != nil {

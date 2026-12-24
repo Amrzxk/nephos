@@ -90,8 +90,8 @@ WHERE id = ? AND workspace_id = ? AND deletion_requested = 0;
 SELECT COUNT(*) FROM instances WHERE subnet_id = ?;
 
 -- name: InsertInstance :exec
-INSERT INTO instances(id, workspace_id, subnet_id, short_index, name, instance_type, ami_id, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO instances(id, workspace_id, subnet_id, short_index, name, instance_type, ami_id, key_name, public_key, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListInstanceTypesForCapacity :many
 SELECT instance_type FROM instances
@@ -157,8 +157,8 @@ DELETE FROM enis WHERE id = ? AND workspace_id = ?;
 DELETE FROM instances WHERE id = ? AND workspace_id = ?;
 
 -- name: InsertTerminatedInstance :exec
-INSERT INTO terminated_instances(id, workspace_id, name, instance_type, ami_id, generation, terminated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO terminated_instances(id, workspace_id, name, instance_type, ami_id, key_name, generation, terminated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: GetTerminatedInstance :one
 SELECT * FROM terminated_instances
@@ -195,3 +195,19 @@ SELECT * FROM amis WHERE id > ? ORDER BY id LIMIT ?;
 
 -- name: AdoptUnprovisionedInstances :execrows
 UPDATE instances SET ami_id = ? WHERE ami_id IS NULL AND provisioned = 0;
+
+-- name: InsertKeyPair :exec
+INSERT INTO key_pairs(id, workspace_id, name, key_type, public_key, fingerprint, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- name: GetKeyPair :one
+SELECT * FROM key_pairs WHERE id = ? AND workspace_id = ?;
+
+-- name: GetKeyPairByName :one
+SELECT * FROM key_pairs WHERE workspace_id = ? AND name = ?;
+
+-- name: ListKeyPairPage :many
+SELECT * FROM key_pairs WHERE workspace_id = ? AND id > ? ORDER BY id LIMIT ?;
+
+-- name: DeleteKeyPair :execrows
+DELETE FROM key_pairs WHERE id = ? AND workspace_id = ?;

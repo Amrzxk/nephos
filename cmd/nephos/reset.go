@@ -82,7 +82,7 @@ func runReset(ctx context.Context, args []string, stdin, stdout, stderr *os.File
 		return 1
 	}
 	if output == "human" {
-		fmt.Fprintln(stderr, "Removing all instances, subnets and VPCs in workspace default...")
+		fmt.Fprintln(stderr, "Removing all instances, subnets, VPCs and key pairs in workspace default...")
 	}
 	response, err := api.ResetWorkspaceWithResponse(ctx, "default", &client.ResetWorkspaceParams{Timeout: &seconds})
 	if err != nil {

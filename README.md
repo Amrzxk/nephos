@@ -31,7 +31,7 @@ nephos vpc create main --cidr-block 10.0.0.0/16
 nephos subnet create public-a --vpc main --cidr-block 10.0.1.0/24 \
     --availability-zone local-1a --map-public-ip-on-launch
 nephos instance run web-1 --ami ubuntu-24.04 --instance-type t3.micro \
-    --subnet public-a --key-pair me --user-data file://install-nginx.sh --wait
+    --subnet public-a --key-name me --user-data file://install-nginx.sh --wait
 nephos ssh web-1
 nephos explain --from internet --to web-1 --port tcp/80
 nephos lab start nat-troubleshooting

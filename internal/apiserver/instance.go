@@ -25,6 +25,10 @@ func instanceResponse(instance model.Instance) generated.Instance {
 		ami := instance.AMIID
 		response.Ami = &ami
 	}
+	if instance.KeyName != "" {
+		keyName := instance.KeyName
+		response.KeyName = &keyName
+	}
 	// A terminated instance has released its subnet placement, ENI and IP.
 	if instance.ENI.ID != "" {
 		subnet, address, eni := instance.SubnetID, instance.ENI.PrivateIP.String(), instance.ENI.ID
@@ -51,6 +55,9 @@ func (s *server) RunInstance(w http.ResponseWriter, r *http.Request, workspace g
 	}
 	if body.Ami != nil {
 		input.AMI = *body.Ami
+	}
+	if body.KeyName != nil {
+		input.KeyName = *body.KeyName
 	}
 	instance, err := s.instances.Run(r.Context(), input, key)
 	if err != nil {

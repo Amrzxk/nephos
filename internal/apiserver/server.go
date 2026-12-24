@@ -31,6 +31,7 @@ type server struct {
 	reset           *service.Reset
 	consoleOutput   ConsoleOutputSource
 	amis            *service.AMIs
+	keyPairs        *service.KeyPairs
 }
 
 type consoleRuntime interface {

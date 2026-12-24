@@ -117,3 +117,21 @@ One process with per-VPC listeners via a `netns` listen helper (the only
 package allowed to switch namespaces; `internal/network/netns` has no such
 helper yet). The dated API versions at `/`. No IAM credential paths. The AMI
 built locally and imported offline. Publishing deferred to M8.
+
+## 6. Check before slice 2B-2 (2026-12-24)
+
+Sections 1 to 4 were checked again against the code before key pairs were
+implemented. No decision was left for the maintainer; the project's documents
+or AWS's settle each open point.
+
+| Open point | Resolution |
+|---|---|
+| P1 contradicts ADR-0008, which gives every create an `Idempotency-Key`; accepted ADRs change only through an ADR | [ADR-0012](../../adr/0012-key-pair-creation-is-not-idempotent.md). The header is refused, not ignored |
+| Does `reset` delete key pairs? | Yes: ARCHITECTURE §7 says it leaves the workspace empty. They go after the instances, and a create during a reset answers `ResetInProgress` |
+| Names of the resource's own fields | `id` and `name`, as on every Nephos resource (ADR-0008). `key_name` is the reference on an instance, as in Terraform |
+| An imported key reaches `authorized_keys` through cloud-init | Exactly one key; options, extra lines and private keys are refused. The line is rebuilt, with the key pair's name as its comment, as EC2 does |
+| Which names? | Printable ASCII, up to 255 characters (EC2: "up to 255 ASCII characters") |
+| Which RSA sizes on import? | 1024, 2048 and 4096 bits, as in EC2 |
+| Fingerprint format | ed25519: base64 SHA-256 with `=` padding and no `SHA256:` prefix. RSA import: MD5 of the DER public key, colon-separated hex |
+| `create` without a place for the private key | `--output-file` is required unless `-o json` prints the response. The file is created before the request, so an unusable path never costs a key pair |
+| The key isn't installed until 2B-3 | `key_name` and the public key are recorded now; the documentation says that SSH works only from 2B-3 |

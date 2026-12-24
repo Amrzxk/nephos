@@ -1,6 +1,6 @@
 # ADR-0008: REST + OpenAPI API, not AWS wire compatible
 
-- **Status:** Accepted
+- **Status:** Accepted; amended by [ADR-0012](0012-key-pair-creation-is-not-idempotent.md) for key pair creation
 - **Date:** 2026-09-17
 
 ## Context
