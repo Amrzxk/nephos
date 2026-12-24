@@ -158,6 +158,8 @@ appliance: ## Build the local appliance image (after make ami)
 # store is enabled. DEV_AMI_BUILDER=default skips the wait.
 DEV_AMI_BUILDER ?= nephos-oci
 DEV_AMI_BOOTSTRAP_TIMEOUT ?= 90
+AMI_DIR := images/amis/ubuntu-24.04
+AMI_BUILD_FLAGS ?=
 
 .PHONY: ami dev-ami
 ami: ## Build the built-in Ubuntu 24.04 AMI as an OCI archive plus dist/amis.json
@@ -178,15 +180,25 @@ ami: ## Build the built-in Ubuntu 24.04 AMI as an OCI archive plus dist/amis.jso
 		exit 1; \
 	fi; \
 	echo "  ami      ubuntu-24.04 builder=$$builder"; \
-	docker buildx build --builder "$$builder" --provenance=false --sbom=false \
-		--output type=oci,name=localhost/nephos-ami/ubuntu-24.04:latest,dest=$(DIST_DIR)/ubuntu-24.04.oci.tar \
-		-f images/amis/ubuntu-24.04/Dockerfile images/amis/ubuntu-24.04
+	docker buildx build --builder "$$builder" --provenance=false --sbom=false $(AMI_BUILD_FLAGS) \
+		--build-arg SOURCE_DATE_EPOCH="$$(sed -n 's/^ARG SOURCE_DATE_EPOCH=//p' $(AMI_DIR)/Dockerfile)" \
+		--output type=oci,name=localhost/nephos-ami/ubuntu-24.04:latest,dest=$(DIST_DIR)/ubuntu-24.04.oci.tar,rewrite-timestamp=true \
+		$(AMI_DIR)
 	@id="$$(images/amis/image-id.sh $(DIST_DIR)/ubuntu-24.04.oci.tar)" && \
 	printf '[{"name":"ubuntu-24.04","description":"Ubuntu 24.04 LTS with systemd, sshd and cloud-init","image_id":"%s"}]\n' "$$id" \
 		> $(DIST_DIR)/amis.json && echo "  ami      ubuntu-24.04 image $$id"
 
 # dev-ami is the M1 name for the same target.
 dev-ami: ami
+
+.PHONY: ami-check
+ami-check: ## Build the AMI twice without a cache and fail if the images differ (CI)
+	@for build in 1 2; do \
+		$(MAKE) --no-print-directory ami DIST_DIR=$(DIST_DIR)/ami-check/$$build AMI_BUILD_FLAGS=--no-cache || exit 1; \
+	done
+	@cmp $(DIST_DIR)/ami-check/1/amis.json $(DIST_DIR)/ami-check/2/amis.json || { \
+		echo "ami-check: two clean builds gave different images; something in the build depends on time or chance"; exit 1; }
+	@echo "ami-check: two clean builds gave the same image"
 
 .PHONY: dev-up
 dev-up: dev-ami appliance build ## Rebuild everything and restart the appliance on the new image (keeps the nephos-data volume)

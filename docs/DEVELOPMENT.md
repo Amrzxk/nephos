@@ -100,6 +100,7 @@ make lint         # golangci-lint
 make fmt-check    # fail if anything is unformatted
 make cross        # all six release targets, CGO_ENABLED=0
 make ami          # the built-in Ubuntu 24.04 AMI: OCI archive plus dist/amis.json (dev-ami is an alias)
+make ami-check    # build the AMI twice without a cache and fail if the images differ
 make appliance    # local appliance image, after make ami
 make dev-up       # ami + appliance + build, then (re)start the appliance on the new image
 make test-integration  # privileged kernel/Podman tests in a throwaway appliance (after make appliance)
@@ -173,6 +174,20 @@ seconds (`DEV_AMI_BOOTSTRAP_TIMEOUT`), the target falls back to the built-in
 `default` builder. That builder writes the same OCI archive, but only when
 Docker's containerd image store is enabled (the Docker Desktop default since
 4.34). Run `make ami DEV_AMI_BUILDER=default` to skip the wait.
+
+Two clean builds of the AMI give the same image, and CI checks it with
+`make ami-check` (about 3 minutes). Its Dockerfile pins the base image by
+digest and the packages to a dated snapshot of the Ubuntu archive, so security
+updates arrive only when someone moves the pins. Move all three together:
+
+```bash
+docker buildx imagetools inspect ubuntu:24.04 --format '{{.Manifest.Digest}}'   # the FROM line
+date -u -d '2027-01-15 00:00:00' +%s   # SOURCE_DATE_EPOCH for APT_SNAPSHOT=20270115T000000Z
+```
+
+The same image on every machine is not promised: another BuildKit version may
+write the archive differently.
+
 `make appliance` deliberately refuses to build if
 the AMI archive is absent; rebuild both after changing the AMI definition.
 The CLI does not download or build either image; publishing them belongs to
@@ -302,12 +317,12 @@ docker rm nephos
 bin/nephos up
 ```
 
-The development AMI is cached by Podman **inside** `nephos-data`. Rebuilding
-its OCI archive and the appliance image does not replace that cached AMI.
-For an **AMI change** during M1 development, the supported refresh is a fresh
-volume. This **permanently deletes all Nephos state in that volume**,
-including nested instances and the previous API token. Back up anything you
-need before running it; do not use this procedure on a volume you want to keep:
+`make dev-up` also activates an **AMI change**: the new image is imported next
+to the old one, new instances use it, and existing instances keep the AMI they
+launched from. To start over with a fresh volume instead, use the commands
+below. They **permanently delete all Nephos state in that volume**, including
+nested instances and the previous API token. Back up anything you need first,
+and do not use them on a volume you want to keep:
 
 ```bash
 make ami

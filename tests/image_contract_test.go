@@ -3,8 +3,11 @@ package tests
 import (
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestBuiltinAMIContract pins the SP1/SP4 fixes in the built-in AMI. Each one
@@ -23,12 +26,37 @@ func TestBuiltinAMIContract(t *testing.T) {
 		"preserve_hostname: true", "network: {config: disabled}", // hostname and ENI set outside
 		"drop = {'install_hotplug'}", "! grep -q install_hotplug /etc/cloud/cloud.cfg", // list merge appends
 		"rm -f /etc/ssh/ssh_host_*", "'ExecStartPre='", "ssh-keygen -A", // per-instance host keys
+		"/var/lib/dbus/machine-id", ": > /etc/machine-id", // per-instance machine IDs
 		"systemctl disable ssh.socket", "PasswordAuthentication no", "PermitRootLogin no",
 		"STOPSIGNAL SIGRTMIN+3",
 	} {
 		if !strings.Contains(text, required) {
 			t.Errorf("built-in AMI must contain %q", required)
 		}
+	}
+}
+
+// TestBuiltinAMIPins checks that the base image is pinned by digest and that
+// the two dates of the package snapshot name the same moment.
+func TestBuiltinAMIPins(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "images", "amis", "ubuntu-24.04", "Dockerfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	find := func(pattern string) string {
+		match := regexp.MustCompile("(?m)" + pattern).FindSubmatch(data)
+		if match == nil {
+			t.Fatalf("built-in AMI has no line matching %s", pattern)
+		}
+		return string(match[1])
+	}
+	find(`^FROM ubuntu:24\.04@(sha256:[0-9a-f]{64}) AS base$`)
+	snapshot, err := time.Parse("20060102T150405Z", find(`^ARG APT_SNAPSHOT=(\S+)$`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if epoch := find(`^ARG SOURCE_DATE_EPOCH=(\d+)$`); epoch != strconv.FormatInt(snapshot.Unix(), 10) {
+		t.Errorf("SOURCE_DATE_EPOCH is %s, but APT_SNAPSHOT is %d", epoch, snapshot.Unix())
 	}
 }
 

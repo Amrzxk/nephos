@@ -137,6 +137,12 @@ file at all, their hosts file named the container host, the planned library is
 being retired, and some names must never leave the appliance. The maintainer
 chose `enable_dns_hostnames` default `false`.
 
+2D was reviewed on 2026-12-24 before implementation
+([review](2026-12-24-m2-2d-plan-review.md)): pinning the base image alone does
+not make the build repeatable, because the package archive changes daily, and
+every instance shared one machine ID. 2D ships as two PRs: 2D-1 (the repeatable
+AMI build and machine IDs) and 2D-2 (the demo and closure).
+
 Order: 2A → 2B → 2C → 2D. 2B carries the most risk, and its parts, such as the AMI
 and cloud-init, were already de-risked by SP4.
 

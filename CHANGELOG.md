@@ -13,6 +13,9 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
 
 ### Added
 
+- **M2 — the AMI builds reproducibly (slice 2D).** Its base image is pinned by
+  digest and its packages to a dated snapshot of the Ubuntu archive. CI builds
+  it twice without a cache and fails if the images differ (`make ami-check`).
 - **M2 — VPC DNS (slice 2C).** Every VPC has a DNS resolver at 169.254.169.253
   and at its range plus two. Instances use it by default, and it needs no
   internet gateway. `ip-10-0-1-4.local-1.compute.internal` and its reverse
@@ -281,6 +284,11 @@ Each entry names the milestone it belongs to; see [docs/ROADMAP.md](docs/ROADMAP
 
 ### Fixed
 
+- **M2 — every instance has its own machine ID.** All instances shared the
+  `/etc/machine-id` baked into the AMI, so software that identifies a machine
+  by it could not tell them apart. systemd now creates it on first boot, and it
+  survives stop and start. Instances launched from an older AMI keep the shared
+  one.
 - **M2 — an instance keeps its SSH host keys.** An instance that was booting
   while the appliance stopped could lose the metadata service, take itself for
   a new instance and replace its host keys. cloud-init now trusts the identity

@@ -149,6 +149,17 @@ jobs:
           ./internal/tunnel/console
           ./internal/version
 
+  # Nothing in the AMI may depend on time or chance: two clean builds, one after
+  # the other on one machine, must give the same image.
+  ami-reproducible:
+    name: The AMI builds reproducibly
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the AMI twice and compare
+        run: make ami-check
+
   appliance-smoke:
     name: Appliance bootstrap (native Docker)
     runs-on: ubuntu-24.04

@@ -113,6 +113,15 @@ key() { on "$1" cat /etc/ssh/ssh_host_ed25519_key.pub | awk '{print $2}'; }
 on web sh -c 'command -v ssh' >/dev/null || fail "the ssh client is missing"
 passed "sshd runs key-only with per-instance host keys; ubuntu has no password"
 
+# EC2 instances each have their own machine ID, and it survives a restart.
+machine_id() { on "$1" cat /etc/machine-id; }
+web_machine="$(machine_id web)"
+[[ "$web_machine" =~ ^[0-9a-f]{32}$ ]] || fail "web has no machine ID: '$web_machine'"
+[ "$web_machine" != "$(machine_id db)" ] || fail "web and db share the machine ID $web_machine"
+cli instance stop web --wait >/dev/null && cli instance start web --wait >/dev/null || fail "web did not stop and start"
+[ "$(machine_id web)" = "$web_machine" ] || fail "the machine ID of web changed from $web_machine to $(machine_id web)"
+passed "every instance has its own machine ID and keeps it across stop and start"
+
 cli reset >/dev/null || fail "reset after the AMI checks was not clean"
 cli ami list -o json | jq -e --arg id "$ami_id" '[.items[] | select(.id == $id)] | length == 1' >/dev/null || fail "reset removed the AMI"
 passed "reset leaves no residue and keeps the AMI"
