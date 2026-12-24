@@ -12,10 +12,10 @@ import (
 )
 
 type instanceOptions struct {
-	reference, subnet, instanceType, ami, output, pageToken string
-	wait                                                    bool
-	timeout                                                 time.Duration
-	limit                                                   int
+	reference, subnet, instanceType, ami, keyName, output, pageToken string
+	wait                                                             bool
+	timeout                                                          time.Duration
+	limit                                                            int
 }
 
 func parseInstanceOptions(verb string, args []string, stderr *os.File) (instanceOptions, error) {
@@ -40,6 +40,7 @@ func parseInstanceOptions(verb string, args []string, stderr *os.File) (instance
 			fs.StringVar(&options.subnet, "subnet", "", "subnet name or ID")
 			fs.StringVar(&options.instanceType, "instance-type", "", "t3.nano, t3.micro (default), t3.small or t3.medium")
 			fs.StringVar(&options.ami, "ami", "", "AMI name or ami- ID (default ubuntu-24.04)")
+			fs.StringVar(&options.keyName, "key-name", "", "key pair name or ID whose public key the instance authorizes")
 		}
 		fs.BoolVar(&options.wait, "wait", false, "wait until the instance is running, stopped or removed")
 		fs.DurationVar(&options.timeout, "timeout", 2*time.Minute, "wait timeout")
@@ -116,6 +117,17 @@ func instanceCommand(ctx context.Context, api *client.ClientWithResponses, cfg r
 		}
 		if options.ami != "" {
 			request.Ami = &options.ami
+		}
+		if options.keyName != "" {
+			keyName := options.keyName
+			if looksLikeID(keyName, "key-") {
+				pair, err := findKeyPair(ctx, api, keyName)
+				if err != nil {
+					return err
+				}
+				keyName = pair.Name
+			}
+			request.KeyName = &keyName
 		}
 		var response *client.RunInstanceResponse
 		for attempt := 0; attempt < 3; attempt++ {

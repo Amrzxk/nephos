@@ -129,6 +129,24 @@ func (e InstanceType) Valid() bool {
 	}
 }
 
+// Defines values for KeyType.
+const (
+	Ed25519 KeyType = "ed25519"
+	Rsa     KeyType = "rsa"
+)
+
+// Valid indicates whether the value is a known member of the KeyType enum.
+func (e KeyType) Valid() bool {
+	switch e {
+	case Ed25519:
+		return true
+	case Rsa:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SubnetAvailabilityZone.
 const (
 	SubnetAvailabilityZoneLocal1a SubnetAvailabilityZone = "local-1a"
@@ -230,6 +248,12 @@ type ConsoleOutput struct {
 	Timestamp time.Time `json:"timestamp"`
 }
 
+// CreateKeyPairRequest defines model for CreateKeyPairRequest.
+type CreateKeyPairRequest struct {
+	// Name Printable ASCII, unique in the workspace
+	Name string `json:"name"`
+}
+
 // CreateSubnetRequest defines model for CreateSubnetRequest.
 type CreateSubnetRequest struct {
 	AvailabilityZone CreateSubnetRequestAvailabilityZone `json:"availability_zone"`
@@ -250,6 +274,15 @@ type CreateVpcRequest struct {
 	Name      string `json:"name"`
 }
 
+// CreatedKeyPair defines model for CreatedKeyPair.
+type CreatedKeyPair struct {
+	// KeyPair The public half of a key pair. No read ever returns a private key.
+	KeyPair KeyPair `json:"key_pair"`
+
+	// PrivateKey Unencrypted OpenSSH private key in PEM form, returned only here
+	PrivateKey string `json:"private_key"`
+}
+
 // Error defines model for Error.
 type Error struct {
 	Code       string  `json:"code"`
@@ -266,6 +299,15 @@ type HealthResponse struct {
 // HealthResponseStatus defines model for HealthResponse.Status.
 type HealthResponseStatus string
 
+// ImportKeyPairRequest defines model for ImportKeyPairRequest.
+type ImportKeyPairRequest struct {
+	// Name Printable ASCII, unique in the workspace
+	Name string `json:"name"`
+
+	// PublicKey One OpenSSH public key, such as the contents of id_ed25519.pub. ed25519, or RSA with 1024, 2048 or 4096 bits.
+	PublicKey string `json:"public_key"`
+}
+
 // Instance A terminated instance stays visible for one hour, as in AWS. Its container, ENI and private IP are released at termination, so subnet_id, private_ip and eni_id are absent once it is terminated.
 type Instance struct {
 	// Ami The AMI the instance launched from; absent for instances created before AMIs existed (M1)
@@ -277,9 +319,12 @@ type Instance struct {
 	Id         string  `json:"id"`
 
 	// InstanceType Burstable t3 sizes. Each sets the instance's memory limit (no swap), a 2-vCPU CPU quota and a task limit.
-	InstanceType       InstanceType `json:"instance_type"`
-	Name               string       `json:"name"`
-	ObservedGeneration int64        `json:"observed_generation"`
+	InstanceType InstanceType `json:"instance_type"`
+
+	// KeyName The key pair the instance launched with, even if that key pair has been deleted since; absent if it launched without one
+	KeyName            *string `json:"key_name,omitempty"`
+	Name               string  `json:"name"`
+	ObservedGeneration int64   `json:"observed_generation"`
 
 	// PrivateIp Absent once terminated
 	PrivateIp   *string       `json:"private_ip,omitempty"`
@@ -301,6 +346,31 @@ type InstancesPage struct {
 	Items         []Instance `json:"items"`
 	NextPageToken *string    `json:"next_page_token,omitempty"`
 }
+
+// KeyPair The public half of a key pair. No read ever returns a private key.
+type KeyPair struct {
+	CreatedAt time.Time `json:"created_at"`
+
+	// Fingerprint As EC2 shows it. ed25519: base64 SHA-256, which ssh-keygen -l prints without the = padding. RSA: MD5 of the DER public key.
+	Fingerprint string `json:"fingerprint"`
+
+	// Id Example: key-0123456789abcdef0
+	Id      string  `json:"id"`
+	KeyType KeyType `json:"key_type"`
+	Name    string  `json:"name"`
+
+	// PublicKey OpenSSH public key with the key pair's name as its comment
+	PublicKey string `json:"public_key"`
+}
+
+// KeyPairsPage defines model for KeyPairsPage.
+type KeyPairsPage struct {
+	Items         []KeyPair `json:"items"`
+	NextPageToken *string   `json:"next_page_token,omitempty"`
+}
+
+// KeyType defines model for KeyType.
+type KeyType string
 
 // LeakCheck defines model for LeakCheck.
 type LeakCheck struct {
@@ -340,8 +410,11 @@ type RunInstanceRequest struct {
 
 	// InstanceType Instance type; t3.micro when omitted.
 	InstanceType *InstanceType `json:"instance_type,omitempty"`
-	Name         string        `json:"name"`
-	SubnetId     string        `json:"subnet_id"`
+
+	// KeyName Name of the key pair whose public key the instance authorizes for its default user. The instance copies the key at launch. Without one, nobody can log in over SSH.
+	KeyName  *string `json:"key_name,omitempty"`
+	Name     string  `json:"name"`
+	SubnetId string  `json:"subnet_id"`
 }
 
 // Subnet defines model for Subnet.
@@ -455,6 +528,18 @@ type RunInstanceParams struct {
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
+// ListKeyPairsParams defines parameters for ListKeyPairs.
+type ListKeyPairsParams struct {
+	Limit     *Limit     `form:"limit,omitempty" json:"limit,omitempty"`
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// ImportKeyPairParams defines parameters for ImportKeyPair.
+type ImportKeyPairParams struct {
+	// IdempotencyKey Replays identical creates for 24 hours
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
 // ResetWorkspaceParams defines parameters for ResetWorkspace.
 type ResetWorkspaceParams struct {
 	// Timeout Seconds to wait for teardown and verification
@@ -487,6 +572,12 @@ type CreateVpcParams struct {
 
 // RunInstanceJSONRequestBody defines body for RunInstance for application/json ContentType.
 type RunInstanceJSONRequestBody = RunInstanceRequest
+
+// CreateKeyPairJSONRequestBody defines body for CreateKeyPair for application/json ContentType.
+type CreateKeyPairJSONRequestBody = CreateKeyPairRequest
+
+// ImportKeyPairJSONRequestBody defines body for ImportKeyPair for application/json ContentType.
+type ImportKeyPairJSONRequestBody = ImportKeyPairRequest
 
 // CreateSubnetJSONRequestBody defines body for CreateSubnet for application/json ContentType.
 type CreateSubnetJSONRequestBody = CreateSubnetRequest
@@ -627,9 +718,44 @@ type ClientInterface interface {
 	// Cleanly shuts the instance down (stopping, then stopped). The root filesystem, ENI and private IP are kept, and a stopped instance holds no capacity. Stopping a stopped instance changes nothing. A terminating instance answers IncorrectInstanceState (409).
 	StopInstance(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListKeyPairs performs a GET /v1/workspaces/{workspace}/key-pairs (the `ListKeyPairs` operationId) request.
+	ListKeyPairs(ctx context.Context, workspace Workspace, params *ListKeyPairsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateKeyPairWithBody performs a POST /v1/workspaces/{workspace}/key-pairs (the `CreateKeyPair` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Creates an ed25519 key pair. The response is the only copy of the private key: Nephos stores the public key alone. For that reason this create cannot be replayed, and a request with an Idempotency-Key header is refused (ADR-0012). If the response is lost, delete the key pair and create it again.
+	CreateKeyPairWithBody(ctx context.Context, workspace Workspace, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateKeyPair performs a POST /v1/workspaces/{workspace}/key-pairs (the `CreateKeyPair` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Creates an ed25519 key pair. The response is the only copy of the private key: Nephos stores the public key alone. For that reason this create cannot be replayed, and a request with an Idempotency-Key header is refused (ADR-0012). If the response is lost, delete the key pair and create it again.
+	CreateKeyPair(ctx context.Context, workspace Workspace, body CreateKeyPairJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ImportKeyPairWithBody performs a POST /v1/workspaces/{workspace}/key-pairs/import (the `ImportKeyPair` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Records a public key you already have; the private key never leaves your machine.
+	ImportKeyPairWithBody(ctx context.Context, workspace Workspace, params *ImportKeyPairParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ImportKeyPair performs a POST /v1/workspaces/{workspace}/key-pairs/import (the `ImportKeyPair` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Records a public key you already have; the private key never leaves your machine.
+	ImportKeyPair(ctx context.Context, workspace Workspace, params *ImportKeyPairParams, body ImportKeyPairJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteKeyPair performs a DELETE /v1/workspaces/{workspace}/key-pairs/{id} (the `DeleteKeyPair` operationId) request.
+	//
+	// Deletes the key pair at once. Instances launched with it keep the public key they launched with, as in AWS.
+	DeleteKeyPair(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetKeyPair performs a GET /v1/workspaces/{workspace}/key-pairs/{id} (the `GetKeyPair` operationId) request.
+	GetKeyPair(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ResetWorkspace performs a POST /v1/workspaces/{workspace}/reset (the `ResetWorkspace` operationId) request.
 	//
-	// Soft reset. Terminates every instance, then deletes every subnet and VPC, then verifies under exclusive admission that no Nephos kernel, Podman or process residue remains. The call is synchronous. Creates are refused while it runs. Resources already marked for deletion keep being removed after a timeout, so rerunning continues the reset.
+	// Soft reset. Terminates every instance, then deletes every subnet, VPC and key pair, then verifies under exclusive admission that no Nephos kernel, Podman or process residue remains. The call is synchronous. Creates are refused while it runs. Resources already marked for deletion keep being removed after a timeout, so rerunning continues the reset.
 	ResetWorkspace(ctx context.Context, workspace Workspace, params *ResetWorkspaceParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListSubnets performs a GET /v1/workspaces/{workspace}/subnets (the `ListSubnets` operationId) request.
@@ -876,9 +1002,114 @@ func (c *Client) StopInstance(ctx context.Context, workspace Workspace, id Resou
 	return c.Client.Do(req)
 }
 
+// ListKeyPairs performs a GET /v1/workspaces/{workspace}/key-pairs (the `ListKeyPairs` operationId) request.
+func (c *Client) ListKeyPairs(ctx context.Context, workspace Workspace, params *ListKeyPairsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListKeyPairsRequest(c.Server, workspace, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateKeyPairWithBody performs a POST /v1/workspaces/{workspace}/key-pairs (the `CreateKeyPair` operationId) request,
+// with any type of body and a specified content type.
+//
+// Creates an ed25519 key pair. The response is the only copy of the private key: Nephos stores the public key alone. For that reason this create cannot be replayed, and a request with an Idempotency-Key header is refused (ADR-0012). If the response is lost, delete the key pair and create it again.
+func (c *Client) CreateKeyPairWithBody(ctx context.Context, workspace Workspace, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateKeyPairRequestWithBody(c.Server, workspace, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateKeyPair performs a POST /v1/workspaces/{workspace}/key-pairs (the `CreateKeyPair` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Creates an ed25519 key pair. The response is the only copy of the private key: Nephos stores the public key alone. For that reason this create cannot be replayed, and a request with an Idempotency-Key header is refused (ADR-0012). If the response is lost, delete the key pair and create it again.
+func (c *Client) CreateKeyPair(ctx context.Context, workspace Workspace, body CreateKeyPairJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateKeyPairRequest(c.Server, workspace, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ImportKeyPairWithBody performs a POST /v1/workspaces/{workspace}/key-pairs/import (the `ImportKeyPair` operationId) request,
+// with any type of body and a specified content type.
+//
+// Records a public key you already have; the private key never leaves your machine.
+func (c *Client) ImportKeyPairWithBody(ctx context.Context, workspace Workspace, params *ImportKeyPairParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewImportKeyPairRequestWithBody(c.Server, workspace, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ImportKeyPair performs a POST /v1/workspaces/{workspace}/key-pairs/import (the `ImportKeyPair` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Records a public key you already have; the private key never leaves your machine.
+func (c *Client) ImportKeyPair(ctx context.Context, workspace Workspace, params *ImportKeyPairParams, body ImportKeyPairJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewImportKeyPairRequest(c.Server, workspace, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteKeyPair performs a DELETE /v1/workspaces/{workspace}/key-pairs/{id} (the `DeleteKeyPair` operationId) request.
+//
+// Deletes the key pair at once. Instances launched with it keep the public key they launched with, as in AWS.
+func (c *Client) DeleteKeyPair(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteKeyPairRequest(c.Server, workspace, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetKeyPair performs a GET /v1/workspaces/{workspace}/key-pairs/{id} (the `GetKeyPair` operationId) request.
+func (c *Client) GetKeyPair(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetKeyPairRequest(c.Server, workspace, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ResetWorkspace performs a POST /v1/workspaces/{workspace}/reset (the `ResetWorkspace` operationId) request.
 //
-// Soft reset. Terminates every instance, then deletes every subnet and VPC, then verifies under exclusive admission that no Nephos kernel, Podman or process residue remains. The call is synchronous. Creates are refused while it runs. Resources already marked for deletion keep being removed after a timeout, so rerunning continues the reset.
+// Soft reset. Terminates every instance, then deletes every subnet, VPC and key pair, then verifies under exclusive admission that no Nephos kernel, Podman or process residue remains. The call is synchronous. Creates are refused while it runs. Resources already marked for deletion keep being removed after a timeout, so rerunning continues the reset.
 func (c *Client) ResetWorkspace(ctx context.Context, workspace Workspace, params *ResetWorkspaceParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewResetWorkspaceRequest(c.Server, workspace, params)
 	if err != nil {
@@ -1657,6 +1888,270 @@ func NewStopInstanceRequest(server string, workspace Workspace, id ResourceID) (
 	return req, nil
 }
 
+// NewListKeyPairsRequest constructs an http.Request for the ListKeyPairs method
+func NewListKeyPairsRequest(server string, workspace Workspace, params *ListKeyPairsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "workspace", workspace, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/v1/workspaces/" + pathParam0 + "/key-pairs"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PageToken != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_token", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateKeyPairRequest calls the generic CreateKeyPair builder with application/json body
+func NewCreateKeyPairRequest(server string, workspace Workspace, body CreateKeyPairJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateKeyPairRequestWithBody(server, workspace, "application/json", bodyReader)
+}
+
+// NewCreateKeyPairRequestWithBody constructs an http.Request for the CreateKeyPair method, with any body, and a specified content type
+func NewCreateKeyPairRequestWithBody(server string, workspace Workspace, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "workspace", workspace, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/v1/workspaces/" + pathParam0 + "/key-pairs"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewImportKeyPairRequest calls the generic ImportKeyPair builder with application/json body
+func NewImportKeyPairRequest(server string, workspace Workspace, params *ImportKeyPairParams, body ImportKeyPairJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewImportKeyPairRequestWithBody(server, workspace, params, "application/json", bodyReader)
+}
+
+// NewImportKeyPairRequestWithBody constructs an http.Request for the ImportKeyPair method, with any body, and a specified content type
+func NewImportKeyPairRequestWithBody(server string, workspace Workspace, params *ImportKeyPairParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "workspace", workspace, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/v1/workspaces/" + pathParam0 + "/key-pairs/import"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.IdempotencyKey != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Idempotency-Key", *params.IdempotencyKey, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Idempotency-Key", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewDeleteKeyPairRequest constructs an http.Request for the DeleteKeyPair method
+func NewDeleteKeyPairRequest(server string, workspace Workspace, id ResourceID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "workspace", workspace, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/v1/workspaces/" + pathParam0 + "/key-pairs/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetKeyPairRequest constructs an http.Request for the GetKeyPair method
+func NewGetKeyPairRequest(server string, workspace Workspace, id ResourceID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "workspace", workspace, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/v1/workspaces/" + pathParam0 + "/key-pairs/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewResetWorkspaceRequest constructs an http.Request for the ResetWorkspace method
 func NewResetWorkspaceRequest(server string, workspace Workspace, params *ResetWorkspaceParams) (*http.Request, error) {
 	var err error
@@ -2283,9 +2778,54 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	StopInstanceWithResponse(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*StopInstanceResponse, error)
 
+	// ListKeyPairsWithResponse performs a GET /v1/workspaces/{workspace}/key-pairs (the `ListKeyPairs` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListKeyPairsWithResponse(ctx context.Context, workspace Workspace, params *ListKeyPairsParams, reqEditors ...RequestEditorFn) (*ListKeyPairsResponse, error)
+
+	// CreateKeyPairWithBodyWithResponse performs a POST /v1/workspaces/{workspace}/key-pairs (the `CreateKeyPair` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Creates an ed25519 key pair. The response is the only copy of the private key: Nephos stores the public key alone. For that reason this create cannot be replayed, and a request with an Idempotency-Key header is refused (ADR-0012). If the response is lost, delete the key pair and create it again.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateKeyPairWithBodyWithResponse(ctx context.Context, workspace Workspace, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateKeyPairResponse, error)
+
+	// CreateKeyPairWithResponse performs a POST /v1/workspaces/{workspace}/key-pairs (the `CreateKeyPair` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Creates an ed25519 key pair. The response is the only copy of the private key: Nephos stores the public key alone. For that reason this create cannot be replayed, and a request with an Idempotency-Key header is refused (ADR-0012). If the response is lost, delete the key pair and create it again.
+	CreateKeyPairWithResponse(ctx context.Context, workspace Workspace, body CreateKeyPairJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateKeyPairResponse, error)
+
+	// ImportKeyPairWithBodyWithResponse performs a POST /v1/workspaces/{workspace}/key-pairs/import (the `ImportKeyPair` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Records a public key you already have; the private key never leaves your machine.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ImportKeyPairWithBodyWithResponse(ctx context.Context, workspace Workspace, params *ImportKeyPairParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ImportKeyPairResponse, error)
+
+	// ImportKeyPairWithResponse performs a POST /v1/workspaces/{workspace}/key-pairs/import (the `ImportKeyPair` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Records a public key you already have; the private key never leaves your machine.
+	ImportKeyPairWithResponse(ctx context.Context, workspace Workspace, params *ImportKeyPairParams, body ImportKeyPairJSONRequestBody, reqEditors ...RequestEditorFn) (*ImportKeyPairResponse, error)
+
+	// DeleteKeyPairWithResponse performs a DELETE /v1/workspaces/{workspace}/key-pairs/{id} (the `DeleteKeyPair` operationId) request.
+	//
+	// Deletes the key pair at once. Instances launched with it keep the public key they launched with, as in AWS.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	DeleteKeyPairWithResponse(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*DeleteKeyPairResponse, error)
+
+	// GetKeyPairWithResponse performs a GET /v1/workspaces/{workspace}/key-pairs/{id} (the `GetKeyPair` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetKeyPairWithResponse(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*GetKeyPairResponse, error)
+
 	// ResetWorkspaceWithResponse performs a POST /v1/workspaces/{workspace}/reset (the `ResetWorkspace` operationId) request.
 	//
-	// Soft reset. Terminates every instance, then deletes every subnet and VPC, then verifies under exclusive admission that no Nephos kernel, Podman or process residue remains. The call is synchronous. Creates are refused while it runs. Resources already marked for deletion keep being removed after a timeout, so rerunning continues the reset.
+	// Soft reset. Terminates every instance, then deletes every subnet, VPC and key pair, then verifies under exclusive admission that no Nephos kernel, Podman or process residue remains. The call is synchronous. Creates are refused while it runs. Resources already marked for deletion keep being removed after a timeout, so rerunning continues the reset.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ResetWorkspaceWithResponse(ctx context.Context, workspace Workspace, params *ResetWorkspaceParams, reqEditors ...RequestEditorFn) (*ResetWorkspaceResponse, error)
@@ -3286,6 +3826,358 @@ func (r StopInstanceResponse) ContentType() string {
 	return ""
 }
 
+type ListKeyPairsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *KeyPairsPage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListKeyPairsResponse) GetJSON200() *KeyPairsPage {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListKeyPairsResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListKeyPairsResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListKeyPairsResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ListKeyPairsResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r ListKeyPairsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListKeyPairsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListKeyPairsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListKeyPairsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// CreateKeyPairResponse201Headers the declared response headers of an HTTP 201 response for CreateKeyPair
+type CreateKeyPairResponse201Headers struct {
+	CacheControl *string
+}
+
+type CreateKeyPairResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *CreatedKeyPair
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+	// Headers201 the parsed response headers for an HTTP 201 response
+	Headers201 *CreateKeyPairResponse201Headers
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateKeyPairResponse) GetJSON201() *CreatedKeyPair {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateKeyPairResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CreateKeyPairResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r CreateKeyPairResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateKeyPairResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateKeyPairResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateKeyPairResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateKeyPairResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateKeyPairResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ImportKeyPairResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *KeyPair
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r ImportKeyPairResponse) GetJSON201() *KeyPair {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ImportKeyPairResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ImportKeyPairResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ImportKeyPairResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ImportKeyPairResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r ImportKeyPairResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ImportKeyPairResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ImportKeyPairResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ImportKeyPairResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteKeyPairResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *KeyPair
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DeleteKeyPairResponse) GetJSON200() *KeyPair {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r DeleteKeyPairResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r DeleteKeyPairResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r DeleteKeyPairResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r DeleteKeyPairResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteKeyPairResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteKeyPairResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteKeyPairResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteKeyPairResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetKeyPairResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *KeyPair
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetKeyPairResponse) GetJSON200() *KeyPair {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetKeyPairResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetKeyPairResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetKeyPairResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetKeyPairResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetBody returns the raw response body bytes
+func (r GetKeyPairResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetKeyPairResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetKeyPairResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetKeyPairResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ResetWorkspaceResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -4098,9 +4990,96 @@ func (c *ClientWithResponses) StopInstanceWithResponse(ctx context.Context, work
 	return ParseStopInstanceResponse(rsp)
 }
 
+// ListKeyPairsWithResponse performs a GET /v1/workspaces/{workspace}/key-pairs (the `ListKeyPairs` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListKeyPairsWithResponse(ctx context.Context, workspace Workspace, params *ListKeyPairsParams, reqEditors ...RequestEditorFn) (*ListKeyPairsResponse, error) {
+	rsp, err := c.ListKeyPairs(ctx, workspace, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListKeyPairsResponse(rsp)
+}
+
+// CreateKeyPairWithBodyWithResponse performs a POST /v1/workspaces/{workspace}/key-pairs (the `CreateKeyPair` operationId) request,
+// with any type of body and a specified content type.
+//
+// Creates an ed25519 key pair. The response is the only copy of the private key: Nephos stores the public key alone. For that reason this create cannot be replayed, and a request with an Idempotency-Key header is refused (ADR-0012). If the response is lost, delete the key pair and create it again.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateKeyPairWithBodyWithResponse(ctx context.Context, workspace Workspace, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateKeyPairResponse, error) {
+	rsp, err := c.CreateKeyPairWithBody(ctx, workspace, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateKeyPairResponse(rsp)
+}
+
+// CreateKeyPairWithResponse performs a POST /v1/workspaces/{workspace}/key-pairs (the `CreateKeyPair` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Creates an ed25519 key pair. The response is the only copy of the private key: Nephos stores the public key alone. For that reason this create cannot be replayed, and a request with an Idempotency-Key header is refused (ADR-0012). If the response is lost, delete the key pair and create it again.
+func (c *ClientWithResponses) CreateKeyPairWithResponse(ctx context.Context, workspace Workspace, body CreateKeyPairJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateKeyPairResponse, error) {
+	rsp, err := c.CreateKeyPair(ctx, workspace, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateKeyPairResponse(rsp)
+}
+
+// ImportKeyPairWithBodyWithResponse performs a POST /v1/workspaces/{workspace}/key-pairs/import (the `ImportKeyPair` operationId) request,
+// with any type of body and a specified content type.
+//
+// Records a public key you already have; the private key never leaves your machine.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ImportKeyPairWithBodyWithResponse(ctx context.Context, workspace Workspace, params *ImportKeyPairParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ImportKeyPairResponse, error) {
+	rsp, err := c.ImportKeyPairWithBody(ctx, workspace, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseImportKeyPairResponse(rsp)
+}
+
+// ImportKeyPairWithResponse performs a POST /v1/workspaces/{workspace}/key-pairs/import (the `ImportKeyPair` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Records a public key you already have; the private key never leaves your machine.
+func (c *ClientWithResponses) ImportKeyPairWithResponse(ctx context.Context, workspace Workspace, params *ImportKeyPairParams, body ImportKeyPairJSONRequestBody, reqEditors ...RequestEditorFn) (*ImportKeyPairResponse, error) {
+	rsp, err := c.ImportKeyPair(ctx, workspace, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseImportKeyPairResponse(rsp)
+}
+
+// DeleteKeyPairWithResponse performs a DELETE /v1/workspaces/{workspace}/key-pairs/{id} (the `DeleteKeyPair` operationId) request.
+//
+// Deletes the key pair at once. Instances launched with it keep the public key they launched with, as in AWS.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) DeleteKeyPairWithResponse(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*DeleteKeyPairResponse, error) {
+	rsp, err := c.DeleteKeyPair(ctx, workspace, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteKeyPairResponse(rsp)
+}
+
+// GetKeyPairWithResponse performs a GET /v1/workspaces/{workspace}/key-pairs/{id} (the `GetKeyPair` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetKeyPairWithResponse(ctx context.Context, workspace Workspace, id ResourceID, reqEditors ...RequestEditorFn) (*GetKeyPairResponse, error) {
+	rsp, err := c.GetKeyPair(ctx, workspace, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetKeyPairResponse(rsp)
+}
+
 // ResetWorkspaceWithResponse performs a POST /v1/workspaces/{workspace}/reset (the `ResetWorkspace` operationId) request.
 //
-// Soft reset. Terminates every instance, then deletes every subnet and VPC, then verifies under exclusive admission that no Nephos kernel, Podman or process residue remains. The call is synchronous. Creates are refused while it runs. Resources already marked for deletion keep being removed after a timeout, so rerunning continues the reset.
+// Soft reset. Terminates every instance, then deletes every subnet, VPC and key pair, then verifies under exclusive admission that no Nephos kernel, Podman or process residue remains. The call is synchronous. Creates are refused while it runs. Resources already marked for deletion keep being removed after a timeout, so rerunning continues the reset.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ResetWorkspaceWithResponse(ctx context.Context, workspace Workspace, params *ResetWorkspaceParams, reqEditors ...RequestEditorFn) (*ResetWorkspaceResponse, error) {
@@ -4925,6 +5904,289 @@ func ParseStopInstanceResponse(rsp *http.Response) (*StopInstanceResponse, error
 			return nil, err
 		}
 		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListKeyPairsResponse parses an HTTP response from a ListKeyPairsWithResponse call
+func ParseListKeyPairsResponse(rsp *http.Response) (*ListKeyPairsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListKeyPairsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest KeyPairsPage
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateKeyPairResponse parses an HTTP response from a CreateKeyPairWithResponse call
+func ParseCreateKeyPairResponse(rsp *http.Response) (*CreateKeyPairResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateKeyPairResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest CreatedKeyPair
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 201:
+		var headers CreateKeyPairResponse201Headers
+		if values := rsp.Header.Values("Cache-Control"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Cache-Control", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.CacheControl = &value
+		}
+		response.Headers201 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseImportKeyPairResponse parses an HTTP response from a ImportKeyPairWithResponse call
+func ParseImportKeyPairResponse(rsp *http.Response) (*ImportKeyPairResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ImportKeyPairResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest KeyPair
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteKeyPairResponse parses an HTTP response from a DeleteKeyPairWithResponse call
+func ParseDeleteKeyPairResponse(rsp *http.Response) (*DeleteKeyPairResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteKeyPairResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest KeyPair
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetKeyPairResponse parses an HTTP response from a GetKeyPairWithResponse call
+func ParseGetKeyPairResponse(rsp *http.Response) (*GetKeyPairResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetKeyPairResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest KeyPair
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest BadRequest

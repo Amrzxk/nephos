@@ -34,8 +34,13 @@ type Instance struct {
 	InstanceType string
 	// AMIID is the AMI the instance launched from; empty for an M1 instance
 	// whose root predates AMIs. ImageID is that AMI's Podman image ID.
-	AMIID              string
-	ImageID            string
+	AMIID   string
+	ImageID string
+	// KeyName and PublicKey are copied from the key pair at launch, so
+	// deleting or recreating the key pair never changes the instance. A
+	// terminated instance keeps only the name.
+	KeyName            string
+	PublicKey          string
 	State              InstanceState
 	StateReason        string
 	Generation         int64

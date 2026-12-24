@@ -135,3 +135,5 @@ func (b blockingStore) DesiredSnapshot(context.Context, string) (store.DesiredSt
 func (blockingStore) PurgeTerminatedInstances(context.Context, string, time.Time) (int, error) {
 	return 0, nil
 }
+
+func (blockingStore) PurgeKeyPairs(context.Context, string, time.Time) (int, error) { return 0, nil }

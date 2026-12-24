@@ -160,11 +160,13 @@ func serve(ctx context.Context, ln net.Listener, tokenPath, dbPath, hookPath str
 	resetGuard := &service.ResetGuard{}
 	resources.GuardResets(resetGuard)
 	instanceService.GuardResets(resetGuard)
+	keyPairs := service.NewKeyPairs(s, nil)
+	keyPairs.GuardResets(resetGuard)
 	checker := &leakcheck.Checker{Store: s, Runtime: runtime, Network: network, Registry: refs, Gate: gate, Processes: leakcheck.LinuxProcesses{}}
 	reset := service.NewReset(s, resources, instanceService, resetGuard,
 		newResetVerifier(lifetime, gate, s, runtime, network, checker, mutationFailure))
 	var ready atomic.Bool
-	apiOptions := []apiserver.Option{apiserver.WithConsoleLifecycle(consoleAdmission(gate), refs), apiserver.WithAMIs(service.NewAMIs(s)),
+	apiOptions := []apiserver.Option{apiserver.WithConsoleLifecycle(consoleAdmission(gate), refs), apiserver.WithAMIs(service.NewAMIs(s)), apiserver.WithKeyPairs(keyPairs),
 		apiserver.WithDegraded(func() bool { return controller.Degraded() || instances.Degraded() }), apiserver.WithReset(reset)}
 	if reader, ok := runtime.(compute.ConsoleReader); ok {
 		// Lookup goes through the owned runtime, so an unavailable runtime

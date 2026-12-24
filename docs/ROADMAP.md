@@ -214,9 +214,9 @@ nephos reset
 
 ```bash
 nephos key-pair create me --output-file me.pem
-nephos instance run web --subnet a --key-pair me --instance-type t3.small \
+nephos instance run web --subnet a --key-name me --instance-type t3.small \
     --user-data file://install-nginx.sh --wait
-nephos instance run client --subnet b --key-pair me --wait
+nephos instance run client --subnet b --key-name me --wait
 nephos console client -- curl -s http://ip-10-0-1-4.local-1.compute.internal
 nephos instance stop web --wait && nephos instance start web --wait   # same private IP, files kept
 ```
@@ -251,7 +251,7 @@ nephos instance stop web --wait && nephos instance start web --wait   # same pri
 
 ```bash
 nephos ssh-config --write
-nephos instance run pub --subnet public-a --key-pair me --associate-public-ip-address --wait
+nephos instance run pub --subnet public-a --key-name me --associate-public-ip-address --wait
 ssh -i me.pem ubuntu@203.0.113.10                     # works through ProxyCommand
 nephos route delete --route-table public-rt --destination-cidr-block 0.0.0.0/0
 ssh -i me.pem ubuntu@203.0.113.10                     # times out

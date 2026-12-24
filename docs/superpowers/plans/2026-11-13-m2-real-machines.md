@@ -49,7 +49,8 @@ Nephos IMDS.
      as in AWS.
    - **No IAM credential paths.**
 4. **Key pairs.**
-   - Create generates ed25519 and returns the private key once; Nephos never stores it.
+   - Create generates ed25519 and returns the private key once; Nephos never stores it,
+     so this call takes no `Idempotency-Key` (ADR-0012).
    - Import accepts an OpenSSH public key.
    - The fingerprint uses the AWS format: SHA-256 of the public key, base64.
    - Key pairs live at the workspace level: `key-…` IDs, names unique per workspace.

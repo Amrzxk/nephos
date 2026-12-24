@@ -122,7 +122,7 @@ func (s *Store) FinishInstanceTermination(ctx context.Context, snapshot model.In
 		now := time.Now().UTC().Unix()
 		if err := tx.q.InsertTerminatedInstance(ctx, sqlc.InsertTerminatedInstanceParams{ID: current.ID, WorkspaceID: current.WorkspaceID,
 			Name: current.Name, InstanceType: current.InstanceType, AmiID: sql.NullString{String: current.AMIID, Valid: current.AMIID != ""},
-			Generation: current.Generation, TerminatedAt: now}); err != nil {
+			KeyName: current.KeyName, Generation: current.Generation, TerminatedAt: now}); err != nil {
 			return fmt.Errorf("record terminated instance %s: %w", current.ID, err)
 		}
 		return tx.AppendEvent(ctx, Event{WorkspaceID: current.WorkspaceID, ResourceType: "instance", ResourceID: current.ID,

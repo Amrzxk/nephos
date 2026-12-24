@@ -74,6 +74,8 @@ type Instance struct {
 	StopRequested      int64
 	RebootRequested    int64
 	AmiID              sql.NullString
+	KeyName            string
+	PublicKey          string
 }
 
 type KernelIndex struct {
@@ -81,6 +83,16 @@ type KernelIndex struct {
 	ResourceKind string
 	ResourceID   string
 	AllocatedAt  int64
+}
+
+type KeyPair struct {
+	ID          string
+	WorkspaceID string
+	Name        string
+	KeyType     string
+	PublicKey   string
+	Fingerprint string
+	CreatedAt   int64
 }
 
 type SchemaMigration struct {
@@ -113,6 +125,7 @@ type TerminatedInstance struct {
 	Generation   int64
 	TerminatedAt int64
 	AmiID        sql.NullString
+	KeyName      string
 }
 
 type Vpc struct {

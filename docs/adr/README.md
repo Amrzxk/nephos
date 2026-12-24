@@ -13,10 +13,11 @@ This folder records the significant decisions behind Nephos: what we chose, what
 | [0005](0005-nephos-owned-routed-network-plane.md) | A Nephos-owned, routed network plane | Accepted; validated in M0 |
 | [0006](0006-learner-access-through-simulated-internet.md) | Learner access through a simulated internet edge | Accepted |
 | [0007](0007-sqlite-state-and-reconciliation.md) | SQLite desired state with reconcilers | Accepted |
-| [0008](0008-rest-openapi-api-not-aws-compatible.md) | REST + OpenAPI API, not AWS wire compatible | Accepted |
+| [0008](0008-rest-openapi-api-not-aws-compatible.md) | REST + OpenAPI API, not AWS wire compatible | Accepted; amended by 0012 for key pair creation |
 | [0009](0009-web-console-react-typescript.md) | Web console in React and TypeScript | Accepted |
 | [0010](0010-lab-format-yaml-cel-probes.md) | Lab format: YAML, CEL, and live probes | Accepted |
 | [0011](0011-apache-2-license-with-dco.md) | Apache-2.0 license with DCO sign-off | Accepted |
+| [0012](0012-key-pair-creation-is-not-idempotent.md) | Key pair creation is not idempotent | Accepted; amends 0008 for one call |
 
 ## Rules
 

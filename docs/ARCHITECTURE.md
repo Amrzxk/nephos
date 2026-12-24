@@ -242,7 +242,7 @@ flowchart LR
 | **Instance** | A Podman system container: systemd, sshd, cloud-init, `userns=auto`, cgroup limits | Container name = `i-…` | See [ADR-0004](adr/0004-instances-as-system-containers.md) for deviations from EC2. |
 | **Instance type** | CPU quota, memory limit, pids limit | `t3.nano` (2 vCPU, 0.5 GiB), `t3.micro` (2 vCPU, 1 GiB), `t3.small` (2 vCPU, 2 GiB), `t3.medium` (2 vCPU, 4 GiB) | vCPU and memory match AWS. CPU is capped by the appliance's CPUs. No CPU credits or bandwidth limits. |
 | **AMI** | An OCI image with systemd, sshd, and cloud-init; the ID maps to an image digest | `ubuntu-24.04`, `ami-…` | Pulled once and cached on the volume. |
-| **Key pair** | Public key stored in the database; the private key is returned once at creation and never stored (or you import your own public key) | `key-…` | Served at IMDS `public-keys`; cloud-init installs it for the default user. |
+| **Key pair** | Public key stored in the database; the private key is returned once at creation and never stored (or you import your own public key) | `key-…` | An instance copies the public key at launch, so deleting the key pair never affects it. Served at IMDS `public-keys`; cloud-init installs it for the default user (both from slice 2B-3). Create makes ed25519 keys only (EC2 defaults to RSA) and takes no `Idempotency-Key` ([ADR-0012](adr/0012-key-pair-creation-is-not-idempotent.md)). Import takes OpenSSH-format ed25519 or RSA keys. Fingerprints match EC2's. Deleting a missing key pair answers 404. |
 | **Route table** | A Linux routing table (ID 1000 + index) in the VPC namespace, plus `ip rule iif ve<short> lookup <table>` for each ENI in associated subnets | `rtb-…` | The local-route rule always comes first. Unmatched traffic hits a silent blackhole. Routes whose target was deleted become blackhole routes, with status `blackhole` in the API. |
 | **Main route table** | The table used by subnets with no explicit association | `rtb-…` (main) | Adding 0.0.0.0/0 → IGW here makes every unassociated subnet public, a classic mistake reproduced faithfully. |
 | **Internet gateway** | A veth pair between the VPC namespace and `nx-edge`; 1:1 NAT rules on that link inside the VPC namespace; routes in `nx-edge` for the VPC's public /32s | `ig<short>`, `igw-…` | Must be attached. Only ENIs with a public or Elastic IP can reach the internet; inbound works only to mapped public IPs. |
@@ -459,7 +459,7 @@ nephos sg create web --vpc main --description "web servers"
 nephos sg authorize-ingress web --protocol tcp --port 22 --cidr my-ip
 nephos key-pair create me --output-file ~/.ssh/nephos-me.pem
 nephos instance run web-1 --ami ubuntu-24.04 --instance-type t3.micro --subnet public-a \
-    --security-groups web --key-pair me --user-data file://init.sh --wait
+    --security-groups web --key-name me --user-data file://init.sh --wait
 nephos ssh web-1
 nephos probe --from internet --to web-1 --port tcp/80
 nephos explain --from internet --to web-1 --port tcp/80
@@ -595,7 +595,7 @@ never starts a fresh appliance.
 | Command | Effect | Keeps |
 |---|---|---|
 | `nephos reset --workspace <name>` (after workspace selection exists) | Deletes every resource in one workspace; from M3 onward recreates its default VPC | Other workspaces, AMI cache, lab progress |
-| `nephos reset` | Deletes resources in the implicit M1 `default` workspace and leaves it empty; from M3 onward recreates default VPCs | AMI cache, lab progress |
+| `nephos reset` | Deletes resources in the implicit M1 `default` workspace, including key pairs, and leaves it empty; from M3 onward recreates default VPCs | AMI cache, lab progress |
 | `nephos reset --hard` | Removes the old appliance container and `nephos-data` volume, then runs `nephos up` with fresh initial state | Only the CLI configuration |
 
 After every non-hard reset, the **leak checker** verifies:
@@ -758,7 +758,7 @@ requirements; `make e2e` runs every real-appliance suite in CI order.
 | Appliance limits | `--memory 4g --cpus 2 --pids-limit 4096` | Host with 8 GB RAM and 10 GB free disk recommended |
 | Instance limits | `t3.nano` 0.5 GiB / 256 tasks, `t3.micro` 1 GiB / 512, `t3.small` 2 GiB / 1024, `t3.medium` 4 GiB / 2048; all 2 vCPU, no swap | M2 slice 2A. Tasks include threads and scale with memory; they are a Nephos safety ceiling, not an AWS attribute. A limit is a ceiling, not a reservation. The appliance aggregate ceiling also applies. |
 | Running instances | 20 per appliance | |
-| Terminated instance visibility | 1 hour | M2 slice 2A-3, as in AWS. The record keeps name, type and state only; the container, ENI, private IP, name and indexes are released at termination. `nephos reset` clears records at once. |
+| Terminated instance visibility | 1 hour | M2 slice 2A-3, as in AWS. The record keeps name, type, AMI, key name and state only; the container, ENI, private IP, name and indexes are released at termination. `nephos reset` clears records at once. |
 | Console log | 1 MiB per instance (Podman `k8s-file` log size) | `console-output` returns the most recent 64 KiB, as EC2 does. |
 | Memory overcommit | 4× the appliance memory | The sum of the memory limits of pending, running, stopping and shutting-down instances. Beyond it, launches fail with `InsufficientInstanceCapacity` (503), as a real region can. nephosd runs with `oom_score_adj` −900, so if instances exhaust the appliance together the kernel kills an instance process, not the control plane. |
 | VPCs | 5 per workspace | AWS default |

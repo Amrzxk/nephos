@@ -523,14 +523,150 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /v1/workspaces/{workspace}/key-pairs:
+    parameters:
+      - $ref: '#/components/parameters/Workspace'
+    post:
+      operationId: createKeyPair
+      description: >-
+        Creates an ed25519 key pair. The response is the only copy of the
+        private key: Nephos stores the public key alone. For that reason this
+        create cannot be replayed, and a request with an Idempotency-Key
+        header is refused (ADR-0012). If the response is lost, delete the key
+        pair and create it again.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateKeyPairRequest'
+      responses:
+        '201':
+          description: Key pair with its private key
+          headers:
+            Cache-Control:
+              description: Always no-store
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedKeyPair'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    get:
+      operationId: listKeyPairs
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Key pairs, without private keys
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyPairsPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/workspaces/{workspace}/key-pairs/import:
+    parameters:
+      - $ref: '#/components/parameters/Workspace'
+    post:
+      operationId: importKeyPair
+      description: Records a public key you already have; the private key never leaves your machine.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportKeyPairRequest'
+      responses:
+        '201':
+          description: Key pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyPair'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/workspaces/{workspace}/key-pairs/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Workspace'
+      - $ref: '#/components/parameters/ResourceID'
+    get:
+      operationId: getKeyPair
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Key pair, without its private key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyPair'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      operationId: deleteKeyPair
+      description: >-
+        Deletes the key pair at once. Instances launched with it keep the
+        public key they launched with, as in AWS.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The deleted key pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyPair'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /v1/workspaces/{workspace}/reset:
     parameters:
       - $ref: '#/components/parameters/Workspace'
     post:
       operationId: resetWorkspace
       description: >-
-        Soft reset. Terminates every instance, then deletes every subnet and
-        VPC, then verifies under exclusive admission that no Nephos kernel,
+        Soft reset. Terminates every instance, then deletes every subnet, VPC
+        and key pair, then verifies under exclusive admission that no Nephos kernel,
         Podman or process residue remains. The call is synchronous. Creates
         are refused while it runs. Resources already marked for deletion keep
         being removed after a timeout, so rerunning continues the reset.
@@ -752,6 +888,12 @@ components:
           description: >-
             An ami- ID, or an AMI name that selects its newest build;
             ubuntu-24.04 when omitted.
+        key_name:
+          type: string
+          description: >-
+            Name of the key pair whose public key the instance authorizes for
+            its default user. The instance copies the key at launch. Without
+            one, nobody can log in over SSH.
     InstanceType:
       type: string
       description: >-
@@ -773,6 +915,11 @@ components:
         ami:
           type: string
           description: The AMI the instance launched from; absent for instances created before AMIs existed (M1)
+        key_name:
+          type: string
+          description: >-
+            The key pair the instance launched with, even if that key pair has
+            been deleted since; absent if it launched without one
         private_ip: {type: string, description: Absent once terminated}
         eni_id: {type: string, description: Absent once terminated}
         instance_type:
@@ -807,6 +954,73 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Ami'
+        next_page_token: {type: string}
+    KeyPair:
+      type: object
+      additionalProperties: false
+      description: The public half of a key pair. No read ever returns a private key.
+      required: [id, name, key_type, public_key, fingerprint, created_at]
+      properties:
+        id: {type: string, example: key-0123456789abcdef0}
+        name: {type: string}
+        key_type:
+          $ref: '#/components/schemas/KeyType'
+        public_key:
+          type: string
+          description: OpenSSH public key with the key pair's name as its comment
+        fingerprint:
+          type: string
+          description: >-
+            As EC2 shows it. ed25519: base64 SHA-256, which ssh-keygen -l
+            prints without the = padding. RSA: MD5 of the DER public key.
+        created_at: {type: string, format: date-time}
+    KeyType:
+      type: string
+      enum: [ed25519, rsa]
+    CreatedKeyPair:
+      type: object
+      additionalProperties: false
+      required: [key_pair, private_key]
+      properties:
+        key_pair:
+          $ref: '#/components/schemas/KeyPair'
+        private_key:
+          type: string
+          description: Unencrypted OpenSSH private key in PEM form, returned only here
+    CreateKeyPairRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Printable ASCII, unique in the workspace
+    ImportKeyPairRequest:
+      type: object
+      additionalProperties: false
+      required: [name, public_key]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Printable ASCII, unique in the workspace
+        public_key:
+          type: string
+          description: >-
+            One OpenSSH public key, such as the contents of id_ed25519.pub.
+            ed25519, or RSA with 1024, 2048 or 4096 bits.
+    KeyPairsPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/KeyPair'
         next_page_token: {type: string}
     ConsoleOutput:
       type: object

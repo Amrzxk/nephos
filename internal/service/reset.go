@@ -38,6 +38,7 @@ type ResetVerifier interface {
 type ResetDeps interface {
 	DesiredSnapshot(ctx context.Context, workspace string) (store.DesiredState, error)
 	PurgeTerminatedInstances(ctx context.Context, workspace string, before time.Time) (int, error)
+	PurgeKeyPairs(ctx context.Context, workspace string, now time.Time) (int, error)
 }
 
 // Reset empties the default workspace through the ordinary delete paths, so
@@ -74,7 +75,7 @@ func (e *LeakError) Error() string {
 }
 
 // Run deletes instances, then subnets, then VPCs, waiting for each tier to
-// disappear, and succeeds only when the leak check is clean. ctx bounds the
+// disappear, then key pairs, and succeeds only when the leak check is clean. ctx bounds the
 // whole reset; on expiry resources stay marked for deletion.
 func (r *Reset) Run(ctx context.Context) (ResetResult, error) {
 	if !r.guard.begin() {
@@ -114,6 +115,12 @@ func (r *Reset) Run(ctx context.Context) (ResetResult, error) {
 			return ResetResult{}, resetTimeout(store.DesiredState{})
 		}
 		return ResetResult{}, fmt.Errorf("purge terminated instances for reset: %w", err)
+	}
+	if _, err := r.store.PurgeKeyPairs(ctx, defaultWorkspace, time.Now().UTC()); err != nil {
+		if ctx.Err() != nil {
+			return ResetResult{}, resetTimeout(store.DesiredState{})
+		}
+		return ResetResult{}, fmt.Errorf("purge key pairs for reset: %w", err)
 	}
 	result, err := r.verifier.Verify(ctx, defaultWorkspace)
 	if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
